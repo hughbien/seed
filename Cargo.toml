@@ -1,0 +1,12 @@
+[package]
+name = "seed"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[dependencies]
+clap = { version = "4", features = ["derive"] }
+
+[dev-dependencies]
+assert_cmd = "2.1"
+predicates = { version = "3", default-features = false }
