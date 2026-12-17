@@ -99,6 +99,16 @@ Run these commands from the repository root with Rust, Cargo, rustfmt, and Clipp
 | `make check` | Run lint checks and tests. |
 | `make clean` | Remove build artifacts. |
 
+### TODO
+
+- `seed hello --type cli` copies over directory without any rendering/processing
+- `seed hello --type cli` renders with Jinja
+- passing in arguments to templates
+- each type gets its own configuration, passed in as arguments to templates
+- git initialization via `git`
+- git configuration via `git=public`, `git=private`, or `git=custom`
+- before/after hooks
+
 ## Architecture
 
 `seed` uses a functional core and an imperative shell. One Cargo package builds two crates.
