@@ -19,7 +19,7 @@ struct Cli {
     project_name: ProjectName,
 
     /// Name of a template directory under ~/.seed
-    #[arg(long = "type", value_name = "TYPE")]
+    #[arg(short = 't', long = "type", value_name = "TYPE")]
     template_name: TemplateName,
 }
 

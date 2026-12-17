@@ -29,8 +29,16 @@ seed hello_world --type cli
 `seed` creates `./hello_world/` and copies the contents of `~/.seed/cli/` directly into it.
 The original template stays in place. A successful copy exits silently.
 
-Both the project name and `--type` are required. Each must be a single directory name. To choose
-another parent directory, change into it before running `seed`. Use `seed --help` for options.
+The shorter command `seed hello_world -t cli` does the same thing. Both the project name and
+the template name must be single directory names.
+
+### Options
+
+| Short | Long | Description |
+|-------|------|-------------|
+| `-t <TYPE>` | `--type <TYPE>` | Copy the template from `~/.seed/<TYPE>/`. Required for copying. |
+| `-h` | `--help` | Show usage and options. |
+| `-V` | `--version` | Print the version. |
 
 ### Copy behavior
 

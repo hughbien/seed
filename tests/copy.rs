@@ -58,7 +58,7 @@ fn selects_an_empty_template_and_allows_spaces_and_unicode() {
     sandbox.template("web app");
     sandbox
         .seed()
-        .args(["café site", "--type", "web app"])
+        .args(["café site", "-t", "web app"])
         .assert()
         .success()
         .stdout("")

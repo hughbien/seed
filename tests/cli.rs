@@ -11,6 +11,7 @@ fn project_and_template_are_required() {
         &["hello"],
         &["--type", "cli"],
         &["hello", "--type"],
+        &["hello", "-t"],
     ] {
         sandbox
             .seed()
@@ -56,7 +57,7 @@ fn help_shows_usage_and_options() {
             .success()
             .stdout(contains("Usage: seed"))
             .stdout(contains("<PROJECT>"))
-            .stdout(contains("--type <TYPE>"))
+            .stdout(contains("-t, --type <TYPE>"))
             .stdout(contains("seed hello_world --type cli"))
             .stdout(contains("--help"))
             .stderr("");
