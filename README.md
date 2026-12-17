@@ -183,19 +183,60 @@ Run these commands from the repository root with Rust, Cargo, rustfmt, and Clipp
 
 ## Architecture
 
-`seed` uses a functional core and an imperative shell. One Cargo package builds two crates.
+One Cargo package builds two crates. Dependencies run in one direction, from shell to core.
 
-1. The `seed` binary collects arguments with clap. The `seed_core` library validates the names
-   and parses `--data` assignments into `TemplateVars` before the binary looks up the template.
-2. The binary scans the template. The library builds a `ProjectPlan` with validated source and
-   output paths, ordering directories before their contents.
-3. The binary reads each `.j2` file and passes its text to the core renderer. All files share
-   one rendering context with the project name, template name, and user variables.
-4. The binary holds rendered output in memory until all templates succeed. It then creates the
-   project, writes the rendered files, and streams ordinary files from the template directory.
+- The [`seed` binary](src/shell/main.rs) is the imperative shell. It collects arguments with
+  clap, reads the environment, handles filesystem access, and reports errors.
+- The [`seed_core` library](src/core/lib.rs) is the functional core. It validates names and
+  variables, plans the output tree, and renders MiniJinja templates from text the shell supplies.
 
-`make lint` checks the core against the list of restricted APIs in [clippy.toml](clippy.toml).
-These checks catch common side effects, but they cannot prove that every function is pure.
+`make lint` checks the core against the restricted APIs in [clippy.toml](clippy.toml). Clippy
+catches common side effects, but it cannot prove that every function is pure.
+
+### How seed creates a project
+
+For `seed hello_world -t cli -D author=Hugh`, the shell [scans the template](src/shell/scan.rs)
+and passes relative paths to the [planner](src/core/plan.rs). The planner checks for conflicting
+outputs and orders directories before their contents.
+
+```mermaid
+sequenceDiagram
+    participant Core as seed_core (library)
+    participant Shell as seed (binary)
+    participant FS as Filesystem
+
+    Shell->>Core: Validate names and parse --data
+    Core-->>Shell: Typed names and TemplateVars
+    Shell->>FS: Scan ~/.seed/cli/
+    FS-->>Shell: File and directory entries
+    Shell->>Core: Plan outputs from names and entries
+    Core-->>Shell: ProjectPlan
+    Shell->>Core: Build context from plan and variables
+    Core-->>Shell: TemplateContext
+
+    loop Each .j2 file
+        Shell->>FS: Read template
+        FS-->>Shell: UTF-8 text and permissions
+        Shell->>Core: Render text with the shared context
+        Core-->>Shell: Rendered text
+    end
+
+    Note over Shell,FS: All templates rendered successfully
+    Shell->>FS: Create hello_world/
+    loop Each action in plan order
+        alt CreateDirectory
+            Shell->>FS: Create subdirectory
+        else CopyFile
+            Shell->>FS: Stream original bytes
+        else RenderFile
+            Shell->>FS: Write buffered text
+        end
+    end
+```
+
+The shell [prepares all rendered files in memory](src/shell/copy.rs) using one
+[MiniJinja context](src/core/render.rs) with `project`, `template`, and `vars`. If rendering
+fails, `seed` exits before creating `hello_world/`. A later write error can leave a partial project.
 
 ### Project structure
 
