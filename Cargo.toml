@@ -4,9 +4,23 @@ version = "0.1.0"
 edition = "2024"
 license = "MIT"
 
+[lib]
+name = "seed_core"
+path = "src/core/lib.rs"
+
+[[bin]]
+name = "seed"
+path = "src/shell/main.rs"
+
 [dependencies]
 clap = { version = "4", features = ["derive"] }
 
 [dev-dependencies]
 assert_cmd = "2.1"
 predicates = { version = "3", default-features = false }
+
+# Clippy reads one configuration for the package. Only seed_core enforces these lists.
+[lints.clippy]
+disallowed_macros = "allow"
+disallowed_methods = "allow"
+disallowed_types = "allow"

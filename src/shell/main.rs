@@ -8,5 +8,5 @@ struct Cli;
 
 fn main() -> io::Result<()> {
     Cli::parse();
-    writeln!(io::stdout(), "Hello World")
+    writeln!(io::stdout(), "{}", seed_core::greeting())
 }

@@ -19,7 +19,7 @@ cargo install --path .
 
 ## Usage
 
-Run `seed` to print `Hello World` to standard output. Use `seed --help` to see the available options.
+Run `seed` to print `Hello World` to standard output. Use `seed --help` to list the options.
 
 ### Planned scaffolding
 
@@ -73,7 +73,7 @@ Run these commands from the repository root with Rust, Cargo, rustfmt, and Clipp
 |---------|--------|
 | `make build` | Build the debug binary in `target/debug/`. |
 | `make run` | Run the CLI. Pass flags with `make run ARGS=--help`. |
-| `make test` | Run the CLI integration tests. |
+| `make test` | Run tests for both crates and the CLI integration tests. |
 | `make lint` | Check formatting and treat Clippy warnings as errors. |
 | `make fmt` | Format the Rust source and tests. |
 | `make check` | Run lint checks and tests. |
@@ -81,15 +81,30 @@ Run these commands from the repository root with Rust, Cargo, rustfmt, and Clipp
 
 ## Architecture
 
+`seed` uses a functional core and an imperative shell. One Cargo package builds two crates.
+
+- The `seed_core` library returns the greeting as a string without printing it.
+- The `seed` binary parses arguments with clap, calls the library, and writes the result to stdout.
+
+The binary can call the library's public API. The library cannot import the binary. Both crates
+share dependencies, so keep CLI parsing and I/O in the shell.
+
+`make lint` checks the core against the list of restricted APIs in [clippy.toml](clippy.toml).
+These checks catch common side effects, but they cannot prove that every function is pure.
+
 ### Project structure
 
 ```text
 seed/
 ├── Cargo.toml
 ├── Cargo.lock
+├── clippy.toml
 ├── Makefile
 ├── src/
-│   └── main.rs    # CLI entry point and clap argument parser
+│   ├── core/
+│   │   └── lib.rs    # Pure functions
+│   └── shell/
+│       └── main.rs   # CLI entry point and I/O
 └── tests/
-    └── cli.rs     # Integration tests for the compiled binary
+    └── cli.rs        # Integration tests for the compiled binary
 ```
