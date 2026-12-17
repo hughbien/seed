@@ -31,7 +31,8 @@ MiniJinja and copies every other file byte for byte. The original template stays
 The command exits silently on success.
 
 The shorter command `seed hello_world -t cli` does the same thing. Both the project name and
-the template name must be single directory names.
+the template name must be single directory names. To initialize a repository, configure a
+[Git profile](#git-profiles) and run `seed hello_world -t cli --git local`.
 
 ### Options
 
@@ -39,23 +40,25 @@ the template name must be single directory names.
 |-------|------|-------------|
 | `-t <TYPE>` | `--type <TYPE>` | Select the template in `~/.seed/<TYPE>/`. Required. |
 | `-D <ARG>` | `--data <ARG>` | Pass `KEY=VALUE` or `KEY:=JSON`. Repeat for each key. |
+| | `--git [PROFILE]` | Initialize Git using the named profile or `git.default`. |
+| | `--config <PATH>` | Read Git profiles from this file. Requires `--git`. |
 | `-h` | `--help` | Show usage and options. |
 | `-V` | `--version` | Print the version. |
 
 ### Project creation
 
 - `seed` includes dotfiles, binary files, empty directories, and files listed in `.gitignore`.
-  It runs no scripts or Git commands. On Unix, file permissions respect your umask.
+  Without `--git`, it skips Git commands and configuration. On Unix, permissions respect your umask.
 - The destination must be new and outside the selected template. An existing file, directory,
   or symlink at the destination stops the copy, even if the directory is empty.
 - `seed` checks the template and renders all `.j2` files before creating the project. It rejects
   symbolic links, special files, and conflicting outputs such as `Cargo.toml` and `Cargo.toml.j2`
   in the same directory. Keep the template unchanged during the run.
-- If a write fails after the project directory is created, `seed` leaves the partial project in
-  place. Inspect it before choosing a new destination or moving it aside to retry.
+- Without `--git`, a write error can leave a partial project. With `--git`, `seed` prepares the
+  project in a temporary directory and moves it into place only after Git setup succeeds.
 
-Errors go to stderr. Exit status is `0` for success, `1` for a template or filesystem error,
-and `2` for invalid arguments.
+Errors go to stderr. Exit status is `0` for success, `1` for configuration, template, filesystem,
+or Git failures, and `2` for invalid arguments, including an unknown profile name.
 
 ## Configure
 
@@ -159,9 +162,91 @@ Database: localhost:5432
   always refer to the project and template names.
 - Give optional values a fallback, such as `{{ vars.license | default("MIT") }}`.
 
+### Git profiles
+
+Git setup requires Git on macOS or Linux and a filesystem that supports exclusive directory
+renames. Put profiles in `~/.seed/config.toml`. For local use alone, you can keep just the
+`[git.profiles.local]` table and run `seed hello -t cli --git local`.
+
+```toml
+[git]
+default = "ssh"
+
+[git.profiles.local]
+type = "local"
+
+[git.profiles.ssh]
+type = "ssh"
+url = "git.example.com:git/{{ project }}"
+
+[git.profiles.private]
+type = "github"
+
+[git.profiles.public]
+type = "github"
+visibility = "public"
+
+[git.profiles.work]
+type = "github"
+owner = "example-org"
+visibility = "internal"
+```
+
+Omit `--git` to skip Git entirely. Bare `--git` requires `git.default`. An explicit name selects
+that profile directly. Names are case-sensitive. Put the project before `--git` so the parser
+can distinguish the project from the optional profile.
+
+| Command | Value of `git` in templates | Result with the example config |
+|---------|----------------------------|--------------------------------|
+| `seed hello -t cli` | `none` | Files only |
+| `seed hello -t cli --git` | `"ssh"` | Same as `--git ssh` |
+| `seed hello -t cli --git local` | `"local"` | Local repository without a remote |
+| `seed hello -t cli --git private` | `"private"` | Private GitHub repository |
+| `seed hello -t cli --git=work` | `"work"` | Internal repository in `example-org` |
+
+**Generated files stay local and unstaged for review.** Local and SSH repositories start
+with no commits. GitHub receives one empty commit, including your Git author name and email.
+
+- **Local** runs `git init` in the staged project.
+- **SSH** requires `ssh`, `scp`, a known host key, and noninteractive access to a trusted
+  server with Git. Replace the example host and create the parent directory there first.
+  Use `[user@]host:path` with one `{{ project }}` or `{{project}}` in the home-relative path.
+  Use letters A-Z and a-z, digits, dots, underscores and hyphens in each component. Avoid
+  leading hyphens, `.` and `..`. `seed` reserves a new directory, uploads an empty bare
+  repository, then clones it and checks that it is empty before writing any files.
+- **GitHub** requires a configured Git identity and an authenticated
+  [GitHub CLI](https://cli.github.com/manual/gh_repo_create). The owner defaults to the active
+  account. Visibility defaults to `private`. Use `public` to make the repository public or
+  `internal` with an eligible organization as `owner`.
+
+Both remote types set `origin`. All profiles skip Git's template files and disable hooks for
+setup commands. Git mode reserves `.git` in project names and output paths. You can include
+`.gitignore` files as usual.
+
+If remote setup fails, `seed` leaves the local destination untouched. It never reuses or
+deletes an existing remote. If a remote was created before a later failure or the connection
+dropped during creation, inspect the reported remote before retrying.
+
+### Using Git in templates
+
+`{{ git }}` exposes the selected profile name. It is always defined and is `none` when Git is
+disabled. Use `{{ git or "" }}` for blank output in that case. Passing `-D git=example` sets
+only `{{ vars.git }}` and has no effect on repository creation.
+
+```jinja
+{% if git is none %}
+Git disabled
+{% elif git == "private" %}
+Private profile
+{% else %}
+Git profile: {{ git }}
+{% endif %}
+```
+
 ## Development
 
-Run these commands from the repository root with Rust, Cargo, rustfmt, and Clippy installed.
+Run these commands from the repository root with Rust, Cargo, rustfmt, Clippy, and Git installed.
+Git integration tests use disposable local repositories and stand-ins for `ssh`, `scp`, and `gh`.
 
 | Command | Action |
 |---------|--------|
@@ -178,40 +263,48 @@ Run these commands from the repository root with Rust, Cargo, rustfmt, and Clipp
 - [x] Copy ordinary files and directories with `seed hello --type cli`.
 - [x] Render `.j2` files with MiniJinja.
 - [x] Pass command-line arguments to templates with `-D` or `--data`.
-- [ ] Initialize a Git repository with `git`.
-- [ ] Configure Git with `git=public`, `git=private`, or `git=custom`.
+- [x] Initialize a Git repository with `--git`.
+- [x] Select a named local, SSH, or GitHub profile with `--git <PROFILE>`.
 
 ## Architecture
 
 One Cargo package builds two crates. Dependencies run in one direction, from shell to core.
 
 - The [`seed` binary](src/shell/main.rs) is the imperative shell. It collects arguments with
-  clap, reads the environment, handles filesystem access, and reports errors.
+  clap, reads the environment and config, handles files, runs commands, and reports errors.
 - The [`seed_core` library](src/core/lib.rs) is the functional core. It validates names and
-  variables, plans the output tree, and renders MiniJinja templates from text the shell supplies.
+  variables, resolves Git profiles, plans the output tree, and renders MiniJinja templates.
 
 `make lint` checks the core against the restricted APIs in [clippy.toml](clippy.toml). Clippy
 catches common side effects, but it cannot prove that every function is pure.
 
 ### How seed creates a project
 
-For `seed hello_world -t cli -D author=Hugh`, the shell [scans the template](src/shell/scan.rs)
-and passes relative paths to the [planner](src/core/plan.rs). The planner checks for conflicting
-outputs and orders directories before their contents.
+For `seed hello_world -t cli` with or without `--git`, the shell
+[scans the template](src/shell/scan.rs) and passes relative paths to the
+[planner](src/core/plan.rs). The planner checks for conflicting outputs and orders directories
+before their contents.
 
 ```mermaid
 sequenceDiagram
     participant Core as seed_core (library)
     participant Shell as seed (binary)
     participant FS as Filesystem
+    participant Git as Git tools
 
     Shell->>Core: Validate names and parse --data
     Core-->>Shell: Typed names and TemplateVars
+    opt Git requested
+        Shell->>FS: Read config
+        Shell->>Core: Resolve profile for hello_world
+        Core-->>Shell: Profile name and GitPlan
+        Shell->>FS: Check destination
+    end
     Shell->>FS: Scan ~/.seed/cli/
     FS-->>Shell: File and directory entries
     Shell->>Core: Plan outputs from names and entries
     Core-->>Shell: ProjectPlan
-    Shell->>Core: Build context from plan and variables
+    Shell->>Core: Build context with variables and profile name
     Core-->>Shell: TemplateContext
 
     loop Each .j2 file
@@ -222,7 +315,16 @@ sequenceDiagram
     end
 
     Note over Shell,FS: All templates rendered successfully
-    Shell->>FS: Create hello_world/
+    alt Git requested
+        Shell->>FS: Create private staging directory
+        Shell->>Git: Initialize locally or create and clone SSH remote
+        Shell->>Git: Check for an empty working repository
+        opt GitHub profile
+            Shell->>Git: Create and verify empty initial commit
+        end
+    else Git disabled
+        Shell->>FS: Create hello_world/
+    end
     loop Each action in plan order
         alt CreateDirectory
             Shell->>FS: Create subdirectory
@@ -232,11 +334,20 @@ sequenceDiagram
             Shell->>FS: Write buffered text
         end
     end
+    opt Git requested
+        alt GitHub profile
+            Shell->>Git: Create remote, push empty commit, verify refs
+        else SSH profile
+            Shell->>Git: Recheck remote for unexpected refs
+        end
+        Shell->>FS: Move into hello_world/ only if absent
+    end
 ```
 
 The shell [prepares all rendered files in memory](src/shell/copy.rs) using one
-[MiniJinja context](src/core/render.rs) with `project`, `template`, and `vars`. If rendering
-fails, `seed` exits before creating `hello_world/`. A later write error can leave a partial project.
+[MiniJinja context](src/core/render.rs) with `project`, `template`, `git`, and `vars`.
+For Git runs, [staging](src/shell/stage.rs) keeps the destination free until the final move.
+The move fails if another process has claimed the name in the meantime.
 
 ### Project structure
 
@@ -249,17 +360,23 @@ seed/
 ├── src/
 │   ├── core/
 │   │   ├── lib.rs        # Library API and lint rules
+│   │   ├── git.rs        # Git profile selection and validation
 │   │   ├── names.rs      # Project and template names
 │   │   ├── plan.rs       # Source and output validation
 │   │   ├── render.rs     # MiniJinja context and rendering
 │   │   └── variables.rs  # String and JSON assignments
 │   └── shell/
 │       ├── main.rs       # CLI and orchestration
+│       ├── git.rs        # Git commands and local setup
+│       ├── git/          # SSH and GitHub providers
+│       ├── stage.rs      # Temporary worktree and exclusive move
 │       ├── scan.rs       # Template inventory
 │       └── copy.rs       # Project creation
 └── tests/
     ├── common/           # Isolated test directories
+    ├── fixtures/         # Offline stand-ins for remote tools
     ├── cli.rs            # Arguments, help, and version
     ├── copy.rs           # Filesystem behavior
+    ├── git.rs            # Git profiles, remotes, and failure recovery
     └── render.rs         # Rendered files and failures
 ```

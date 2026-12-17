@@ -7,6 +7,34 @@ use predicates::prelude::PredicateBooleanExt;
 use predicates::str::contains;
 
 #[test]
+fn git_is_defined_and_null_without_the_flag_even_with_a_configured_default() {
+    for config in [
+        "git.default = 'home'\n[git.profiles.home]\ntype = 'local'",
+        "bad TOML",
+    ] {
+        let sandbox = Sandbox::new();
+        let source = sandbox.template("cli");
+        fs::write(sandbox.home.path().join(".seed/config.toml"), config).unwrap();
+        fs::write(source.join("git.j2"),
+            r#"{% if git is defined and git is none %}off{% endif %}|{{ git or "" }}|{{ vars.git }}"#
+        ).unwrap();
+        sandbox
+            .seed()
+            .env("PATH", sandbox.home.path())
+            .args(["hello", "-t", "cli", "-D", "git=private"])
+            .assert()
+            .success()
+            .stdout("")
+            .stderr("");
+        assert_eq!(
+            fs::read(sandbox.work.join("hello/git")).unwrap(),
+            b"off||private"
+        );
+        assert!(!sandbox.work.join("hello/.git").exists());
+    }
+}
+
+#[test]
 fn renders_builtins_and_preserves_ordinary_files_and_sources() {
     let sandbox = Sandbox::new();
     let source = sandbox.template("cli");

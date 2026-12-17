@@ -15,12 +15,17 @@ path = "src/shell/main.rs"
 [dependencies]
 clap = { version = "4", features = ["derive"] }
 minijinja = { version = "3", features = ["serde"] }
+serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+tempfile = "3"
+toml = { version = "1", default-features = false, features = ["parse", "serde", "std"] }
+
+[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
+rustix = { version = "1", features = ["fs"] }
 
 [dev-dependencies]
 assert_cmd = "2.1"
 predicates = { version = "3", default-features = false }
-tempfile = "3"
 
 # Clippy reads one configuration for the package. Only seed_core enforces these lists.
 [lints.clippy]

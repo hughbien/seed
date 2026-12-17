@@ -1,0 +1,106 @@
+use std::path::Path;
+
+use seed_core::Visibility;
+
+use super::{Remote, checked, command, git, run};
+use crate::copy::PreparedProject;
+
+pub(super) fn create(
+    work: &Path,
+    repository: &str,
+    visibility: Visibility,
+    project: PreparedProject<'_>,
+    remote: &mut Remote,
+) -> Result<(), String> {
+    let flag = match visibility {
+        Visibility::Private => "--private",
+        Visibility::Public => "--public",
+        Visibility::Internal => "--internal",
+    };
+
+    // Commit before any user files exist, then verify the exact tree to be pushed.
+    git(work, &["commit", "--allow-empty", "-m", "Initial commit"])
+        .map_err(|e| format!("{e}. Check your Git identity and signing configuration."))?;
+    if !git(work, &["ls-tree", "-r", "HEAD"])?.is_empty() {
+        return Err("refusing to push a nonempty initial commit".into());
+    }
+    let commit = git_value(work, &["rev-parse", "HEAD"])?;
+    let branch = git_value(work, &["symbolic-ref", "HEAD"])?;
+    project.write_into(work)?;
+
+    *remote = Remote::Attempted(repository.to_owned());
+    let output = run(
+        command(work, "gh").args([
+            "repo",
+            "create",
+            repository,
+            "--source=.",
+            "--remote=origin",
+            flag,
+            "--push",
+        ]),
+        "gh repo create",
+    )?;
+    // gh prints the new repository URL before it sets up origin and pushes.
+    let created = std::str::from_utf8(&output.stdout)
+        .ok()
+        .and_then(|s| created_repository(s.trim(), repository));
+    if let Some((_, name)) = created {
+        *remote = Remote::Created(name.to_owned());
+    }
+    if !output.status.success() {
+        return Err(format!(
+            "gh repo create --push failed ({}). Check authentication, repository name and permissions.",
+            output.status
+        ));
+    }
+    let (host, name) = created.ok_or("cannot verify the GitHub repository returned by gh")?;
+    let origin = git_value(work, &["remote", "get-url", "origin"])?;
+    let base = origin.strip_suffix(".git").unwrap_or(&origin);
+    if !base.eq_ignore_ascii_case(&format!("https://{host}/{name}"))
+        && !base.eq_ignore_ascii_case(&format!("git@{host}:{name}"))
+        && !base.eq_ignore_ascii_case(&format!("ssh://git@{host}/{name}"))
+    {
+        return Err("GitHub origin does not match the created repository".into());
+    }
+
+    // Reuse gh authentication for private HTTPS repos without editing the user's Git config.
+    let refs = checked(
+        command(work, "git").args([
+            "-c",
+            "credential.helper=",
+            "-c",
+            "credential.helper=!gh auth git-credential",
+            "ls-remote",
+            "--refs",
+            "origin",
+        ]),
+        "git ls-remote",
+    )?;
+    if refs != format!("{commit}\t{branch}\n").as_bytes() {
+        return Err("GitHub refs do not match the empty initial commit".into());
+    }
+    Ok(())
+}
+
+fn git_value(work: &Path, args: &[&str]) -> Result<String, String> {
+    String::from_utf8(git(work, args)?)
+        .map(|s| s.trim().to_owned())
+        .map_err(|_| format!("invalid output from git {}", args[0]))
+}
+
+fn created_repository<'a>(url: &'a str, expected: &str) -> Option<(&'a str, &'a str)> {
+    let (host, full_name) = url.strip_prefix("https://")?.split_once('/')?;
+    let (owner, name) = full_name.split_once('/')?;
+    if owner.is_empty() || name.contains('/') || full_name.contains(char::is_control) {
+        return None;
+    }
+    let actual = if expected.contains('/') {
+        full_name
+    } else {
+        name
+    };
+    actual
+        .eq_ignore_ascii_case(expected)
+        .then_some((host, full_name))
+}

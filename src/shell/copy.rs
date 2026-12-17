@@ -13,61 +13,72 @@ enum Prepared {
     },
 }
 
-pub fn execute(
-    plan: &ProjectPlan,
+pub struct PreparedProject<'a> {
+    source: &'a Path,
+    entries: Vec<(&'a Path, Prepared)>,
+}
+
+pub fn prepare<'a>(
+    plan: &'a ProjectPlan,
     vars: &TemplateVars,
-    templates: &Path,
-    cwd: &Path,
-) -> Result<(), String> {
-    let source = templates.join(plan.template_name().as_str());
-    let destination = cwd.join(plan.project_name().as_str());
-    let context = TemplateContext::new(plan, vars).map_err(|e| e.to_string())?;
+    source: &'a Path,
+    profile: Option<&str>,
+) -> Result<PreparedProject<'a>, String> {
+    let context = TemplateContext::with_git(plan, vars, profile).map_err(|e| e.to_string())?;
 
     // Finish all rendering before creating anything in the project directory.
-    let mut prepared = Vec::with_capacity(plan.actions().len());
+    let mut entries = Vec::with_capacity(plan.actions().len());
     for action in plan.actions() {
         let content = match action {
             Action::CreateDirectory(_) => Prepared::Directory,
             Action::CopyFile(_) => Prepared::Copy,
-            Action::RenderFile { source: path, .. } => prepare_template(&context, &source, path)?,
+            Action::RenderFile { source: path, .. } => prepare_template(&context, source, path)?,
         };
-        prepared.push((action.destination(), content));
+        entries.push((action.destination(), content));
     }
+    Ok(PreparedProject { source, entries })
+}
 
-    fs::create_dir(&destination).map_err(|e| match e.kind() {
-        io::ErrorKind::AlreadyExists => {
-            format!("destination '{}' already exists", destination.display())
-        }
-        _ => format!("cannot create project '{}': {e}", destination.display()),
-    })?;
-
-    for (path, content) in prepared {
-        let target = destination.join(path);
-        let result = match content {
-            Prepared::Directory => fs::create_dir(&target)
-                .map_err(|e| format!("cannot create directory '{}': {e}", target.display())),
-            Prepared::Copy => {
-                let input = source.join(path);
-                copy_file(&input, &target).map_err(|e| {
-                    format!(
-                        "cannot copy '{}' to '{}': {e}",
-                        input.display(),
-                        target.display()
-                    )
-                })
+impl PreparedProject<'_> {
+    pub fn create(self, destination: &Path) -> Result<(), String> {
+        fs::create_dir(destination).map_err(|e| match e.kind() {
+            io::ErrorKind::AlreadyExists => {
+                format!("destination '{}' already exists", destination.display())
             }
-            Prepared::Rendered { text, permissions } => create_file(&target, permissions)
-                .and_then(|mut output| output.write_all(text.as_bytes()))
-                .map_err(|e| format!("cannot write '{}': {e}", target.display())),
-        };
-        if let Err(message) = result {
-            return Err(format!(
+            _ => format!("cannot create project '{}': {e}", destination.display()),
+        })?;
+        self.write_into(destination).map_err(|message| {
+            format!(
                 "{message}\nProject '{}' may be incomplete.",
                 destination.display()
-            ));
-        }
+            )
+        })
     }
-    Ok(())
+
+    /// Fill a newly created directory or a verified empty Git working tree.
+    pub fn write_into(self, destination: &Path) -> Result<(), String> {
+        for (path, content) in self.entries {
+            let target = destination.join(path);
+            match content {
+                Prepared::Directory => fs::create_dir(&target)
+                    .map_err(|e| format!("cannot create directory '{}': {e}", target.display())),
+                Prepared::Copy => {
+                    let input = self.source.join(path);
+                    copy_file(&input, &target).map_err(|e| {
+                        format!(
+                            "cannot copy '{}' to '{}': {e}",
+                            input.display(),
+                            target.display()
+                        )
+                    })
+                }
+                Prepared::Rendered { text, permissions } => create_file(&target, permissions)
+                    .and_then(|mut output| output.write_all(text.as_bytes()))
+                    .map_err(|e| format!("cannot write '{}': {e}", target.display())),
+            }?;
+        }
+        Ok(())
+    }
 }
 
 fn prepare_template(
@@ -125,14 +136,11 @@ mod tests {
         fs::remove_file(source.join("second")).unwrap();
 
         let vars = TemplateVars::default();
-        let error = execute(&plan, &vars, root.path(), root.path()).unwrap_err();
+        let execute = || prepare(&plan, &vars, &source, None)?.create(&root.path().join("app"));
+        let error = execute().unwrap_err();
         assert!(error.contains("second"));
         assert!(error.contains("may be incomplete"));
         assert_eq!(fs::read(root.path().join("app/first")).unwrap(), b"keep me");
-        assert!(
-            execute(&plan, &vars, root.path(), root.path())
-                .unwrap_err()
-                .contains("already exists")
-        );
+        assert!(execute().unwrap_err().contains("already exists"));
     }
 }

@@ -61,6 +61,8 @@ fn help_shows_usage_and_options() {
             .stdout(contains("<PROJECT>"))
             .stdout(contains("-t, --type <TYPE>"))
             .stdout(contains("-D, --data <KEY=VALUE|KEY:=JSON>"))
+            .stdout(contains("--git [<PROFILE>]"))
+            .stdout(contains("--config <PATH>"))
             .stdout(contains("seed hello_world --type cli"))
             .stdout(contains("--help"))
             .stderr("");
@@ -154,5 +156,67 @@ fn unknown_flag_reports_an_error_on_stderr() {
         .code(2)
         .stdout("")
         .stderr(contains("--unknown"));
+    assert_eq!(sandbox.work.read_dir().unwrap().count(), 0);
+}
+
+#[test]
+fn invalid_git_options_are_usage_errors() {
+    let sandbox = Sandbox::new();
+    sandbox.template("cli");
+    fs::write(
+        sandbox.home.path().join(".seed/config.toml"),
+        "[git.profiles.home]\ntype='local'",
+    )
+    .unwrap();
+    for args in [
+        &["hello", "--git="][..],
+        &["hello", "--git", ""],
+        &["hello", "--git", "--git", "home"],
+        &["hello", "--config", "other.toml"],
+        &["--git", "hello"],
+    ] {
+        sandbox
+            .seed()
+            .args(["-t", "cli"])
+            .args(args)
+            .assert()
+            .code(2)
+            .stdout("")
+            .stderr(contains("error:"));
+    }
+    sandbox
+        .seed()
+        .args(["hello", "-t", "cli", "--git", "other"])
+        .assert()
+        .code(2)
+        .stdout("")
+        .stderr(contains("unknown --git profile 'other'"))
+        .stderr(contains("home"));
+    assert_eq!(sandbox.work.read_dir().unwrap().count(), 0);
+}
+
+#[test]
+fn missing_or_invalid_git_configuration_fails_before_template_lookup() {
+    let sandbox = Sandbox::new();
+    let config = sandbox.home.path().join(".seed/config.toml");
+    fs::create_dir(config.parent().unwrap()).unwrap();
+    for (contents, reason) in [
+        (None, "cannot read"),
+        (Some("[git.profiles.home]\ntype='local'"), "git.default"),
+        (Some("[git.profiles.home]\ntype='local'\nextra=1"), "extra"),
+        (Some("[git"), "invalid TOML"),
+    ] {
+        if let Some(text) = contents {
+            fs::write(&config, text).unwrap();
+        }
+        sandbox
+            .seed()
+            .args(["hello", "-t", "absent", "--git"])
+            .assert()
+            .code(1)
+            .stdout("")
+            .stderr(contains("config.toml"))
+            .stderr(contains(reason));
+    }
     assert_eq!(sandbox.work.read_dir().unwrap().count(), 0);
 }

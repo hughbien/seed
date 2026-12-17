@@ -7,11 +7,13 @@
     clippy::disallowed_types
 )]
 
+mod git;
 mod names;
 mod plan;
 mod render;
 mod variables;
 
+pub use git::{GitConfigError, GitPlan, GitProfile, GitRequest, Visibility};
 pub use names::{NameError, ProjectName, TemplateName};
 pub use plan::{Action, Entry, PlanError, ProjectPlan};
 pub use render::TemplateContext;

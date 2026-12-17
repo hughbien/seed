@@ -81,6 +81,7 @@ pub enum PlanError {
     MissingParent(PathBuf),
     ParentIsFile(PathBuf),
     InvalidOutput(PathBuf),
+    GitMetadata(PathBuf),
     OutputConflict { first: PathBuf, second: PathBuf },
 }
 
@@ -92,6 +93,7 @@ impl fmt::Display for PlanError {
             Self::MissingParent(path) => (path, "missing parent directory"),
             Self::ParentIsFile(path) => (path, "parent is a file"),
             Self::InvalidOutput(path) => (path, "invalid filename after stripping .j2"),
+            Self::GitMetadata(path) => (path, "reserved .git path in Git project"),
             Self::OutputConflict { first, second } => {
                 return write!(
                     f,
@@ -178,6 +180,20 @@ impl ProjectPlan {
     /// Validated output actions, ordered so directories precede their contents.
     pub fn actions(&self) -> &[Action] {
         &self.actions
+    }
+
+    /// Check final names, including those produced by stripping a template suffix.
+    pub fn validate_for_git(&self) -> Result<(), PlanError> {
+        if self.project_name.as_str().eq_ignore_ascii_case(".git") {
+            return Err(PlanError::GitMetadata(self.project_name.as_str().into()));
+        }
+        for action in &self.actions {
+            let path = action.destination();
+            if path.iter().any(|name| name.eq_ignore_ascii_case(".git")) {
+                return Err(PlanError::GitMetadata(path.to_owned()));
+            }
+        }
+        Ok(())
     }
 }
 
@@ -275,6 +291,27 @@ mod tests {
                 PlanError::InvalidOutput(path.into())
             );
         }
+    }
+
+    #[test]
+    fn git_projects_reserve_metadata_after_stripping_suffixes() {
+        let project =
+            ProjectPlan::try_new("cli".parse().unwrap(), ".Git".parse().unwrap(), vec![]).unwrap();
+        assert!(matches!(
+            project.validate_for_git(),
+            Err(PlanError::GitMetadata(_))
+        ));
+        for path in [".git", ".git.j2", "src/.Git", "src/.GIT.j2"] {
+            let tree = plan(vec![Directory("src".into()), File(path.into())]).unwrap();
+            assert!(matches!(
+                tree.validate_for_git(),
+                Err(PlanError::GitMetadata(_))
+            ));
+        }
+        plan(vec![File(".gitignore.j2".into())])
+            .unwrap()
+            .validate_for_git()
+            .unwrap();
     }
 
     #[test]

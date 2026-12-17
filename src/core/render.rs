@@ -15,6 +15,15 @@ pub struct TemplateContext {
 
 impl TemplateContext {
     pub fn new(plan: &ProjectPlan, vars: &TemplateVars) -> Result<Self, Error> {
+        Self::with_git(plan, vars, None)
+    }
+
+    /// Expose only the selected profile name. Without Git, the key is defined and null.
+    pub fn with_git(
+        plan: &ProjectPlan,
+        vars: &TemplateVars,
+        profile_name: Option<&str>,
+    ) -> Result<Self, Error> {
         let mut env = Environment::new();
         // Include the missing expression in errors even in release builds.
         env.set_debug(true);
@@ -28,6 +37,7 @@ impl TemplateContext {
         let values = context! {
             project => plan.project_name().as_str(),
             template => plan.template_name().as_str(),
+            git => profile_name,
             vars => Serde(vars.as_map()),
         };
         Ok(Self { env, values })
@@ -86,6 +96,21 @@ mod tests {
             ctx.render(Path::new("file.j2"), source).unwrap(),
             "A&B cli demo {{ project }}"
         );
+    }
+
+    #[test]
+    fn git_is_null_or_the_resolved_name_and_separate_from_user_data() {
+        let plan =
+            ProjectPlan::try_new("cli".parse().unwrap(), "app".parse().unwrap(), vec![]).unwrap();
+        let vars = TemplateVars::parse(["git=other"]).unwrap();
+        let source = r#"{% if git is defined and git is none %}off{% else %}{{ git }}{% endif %}|{{ git or "" }}|{{ vars.git }}"#;
+        for (profile, expected) in [
+            (None, "off||other"),
+            (Some("private"), "private|private|other"),
+        ] {
+            let ctx = TemplateContext::with_git(&plan, &vars, profile).unwrap();
+            assert_eq!(ctx.render(Path::new("info.j2"), source).unwrap(), expected);
+        }
     }
 
     #[test]
