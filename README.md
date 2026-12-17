@@ -5,13 +5,13 @@ you reuse in `~/.seed/` and choose a template by name when you start a project.
 
 ## Install
 
-From GitHub:
+Install from GitHub with Cargo.
 
 ```sh
 cargo install --git https://github.com/hughbien/seed.git
 ```
 
-For local development:
+For local development, run this from the repository root.
 
 ```sh
 cargo install --path .
@@ -19,23 +19,38 @@ cargo install --path .
 
 ## Usage
 
-Run `seed` to print `Hello World` to standard output. Use `seed --help` to list the options.
-
-### Planned scaffolding
-
-Project generation and template rendering are still in development. The examples below show
-the planned workflow.
+Put your starter files in `~/.seed/cli/`. From the directory where you want your new project, run
+the following command.
 
 ```sh
 seed hello_world --type cli
 ```
 
-This command would create `./hello_world/` from the files in `~/.seed/cli/` and set the template
-variable `project_name` to `hello_world`.
+`seed` creates `./hello_world/` and copies the contents of `~/.seed/cli/` directly into it.
+The original template stays in place. A successful copy exits silently.
+
+Both the project name and `--type` are required. Each must be a single directory name. To choose
+another parent directory, change into it before running `seed`. Use `seed --help` for options.
+
+### Copy behavior
+
+- Files keep their names and contents, including dotfiles, binary files, and `.j2` files.
+  Empty directories are preserved. On Unix, file permissions respect your umask.
+- `seed` copies all regular files, including files listed in `.gitignore`. It runs no scripts
+  or Git commands.
+- The destination must be new and outside the selected template. An existing file, directory,
+  or symlink at the destination stops the copy, even if the directory is empty.
+- `seed` checks the template before creating the project. It rejects symbolic links and special
+  files such as sockets or named pipes. Keep the template unchanged while copying.
+- If a copy fails after the project directory is created, `seed` leaves the partial project in
+  place. Inspect it before choosing a new destination or moving it aside to retry.
+
+Errors go to stderr. Exit status is `0` for success, `1` for a template or filesystem error,
+and `2` for invalid arguments.
 
 ## Configure
 
-### Planned templates
+### Templates
 
 To add a template, create a directory under `~/.seed/` and put your starter files inside. The
 directory name is the value you pass to `--type`.
@@ -56,13 +71,27 @@ For example, you could keep a Rust command-line template in `cli/` and a static 
     └── style.css
 ```
 
-### Rendering with MiniJinja
+The example command creates this project.
 
-Add `.j2` to a filename to opt into [MiniJinja](https://docs.rs/minijinja/latest/minijinja/syntax/)
-rendering. `seed` will remove the suffix from the generated filename and copy all other files
-byte for byte. This lets you include images and source files that use their own template syntax.
+```text
+hello_world/
+├── .gitignore
+├── Cargo.toml.j2
+├── README.md.j2
+└── src/
+    └── main.rs
+```
 
-For example, put the following in `~/.seed/cli/Cargo.toml.j2`.
+To create a project from the website template, run `seed homepage --type web`.
+
+### Planned rendering with MiniJinja
+
+Rendering is planned for a later release. Today, `seed` copies a file named `Cargo.toml.j2`
+with its suffix and any expressions like `{{ project_name }}` intact.
+
+The planned [MiniJinja](https://docs.rs/minijinja/latest/minijinja/syntax/) integration will
+render files ending in `.j2` and remove that suffix. For example, given this `Cargo.toml.j2`,
+`seed hello_world --type cli` would generate a `Cargo.toml` containing `name = "hello_world"`.
 
 ```toml
 [package]
@@ -71,19 +100,7 @@ version = "0.1.0"
 edition = "2024"
 ```
 
-With `seed hello_world --type cli`, the generated `Cargo.toml` would contain `name = "hello_world"`.
-MiniJinja's strict mode will report an error if a template tries to print an undefined variable.
-
-```text
-hello_world/
-├── .gitignore
-├── Cargo.toml
-├── README.md
-└── src/
-    └── main.rs
-```
-
-The command `seed homepage --type web` would use the website template.
+Strict mode will report an error if a template tries to print an undefined variable.
 
 ## Development
 
@@ -101,26 +118,23 @@ Run these commands from the repository root with Rust, Cargo, rustfmt, and Clipp
 
 ### TODO
 
-- `seed hello --type cli` copies over directory without any rendering/processing
-- `seed hello --type cli` renders with Jinja
-- passing in arguments to templates
-- each type gets its own configuration, passed in as arguments to templates
-- git initialization via `git`
-- git configuration via `git=public`, `git=private`, or `git=custom`
-- before/after hooks
+- [x] Copy a template directory verbatim with `seed hello --type cli`.
+- [ ] Render `.j2` files with MiniJinja.
+- [ ] Pass command-line arguments to templates.
+- [ ] Supply per-type configuration as template arguments.
+- [ ] Initialize a Git repository with `git`.
+- [ ] Configure Git with `git=public`, `git=private`, or `git=custom`.
+- [ ] Run before and after hooks.
 
 ## Architecture
 
 `seed` uses a functional core and an imperative shell. One Cargo package builds two crates.
 
-- The `seed_core` library returns the greeting as a string without printing it.
-- The `seed` binary parses arguments with clap, calls the library, and writes the result to stdout.
-
-The binary can call the library's public API. The library cannot import the binary. Both crates
-share dependencies, so keep CLI parsing and I/O in the shell.
-
-For scaffolding, the shell will read the template files and write the generated project. The core
-will render templates in memory with MiniJinja using the text and variables supplied by the shell.
+1. The `seed` binary parses arguments with clap and scans the template for files and directories.
+2. The `seed_core` library validates the names and relative paths. It builds a `ProjectPlan` with
+   the template name, project name, and entries ordered so parents precede their children.
+3. The binary executes the plan. It creates each directory and streams each file into a new file.
+   File contents stay out of the plan.
 
 `make lint` checks the core against the list of restricted APIs in [clippy.toml](clippy.toml).
 These checks catch common side effects, but they cannot prove that every function is pure.
@@ -135,9 +149,15 @@ seed/
 ├── Makefile
 ├── src/
 │   ├── core/
-│   │   └── lib.rs    # Pure functions
+│   │   ├── lib.rs      # Library API and lint rules
+│   │   ├── names.rs    # Project and template names
+│   │   └── plan.rs     # Entry validation and ordering
 │   └── shell/
-│       └── main.rs   # CLI entry point and I/O
+│       ├── main.rs     # CLI and orchestration
+│       ├── scan.rs     # Template inventory
+│       └── copy.rs     # Project creation
 └── tests/
-    └── cli.rs        # Integration tests for the compiled binary
+    ├── common/         # Isolated test directories
+    ├── cli.rs          # Arguments, help, and version
+    └── copy.rs         # Filesystem behavior
 ```

@@ -7,7 +7,8 @@
     clippy::disallowed_types
 )]
 
-/// Returns the greeting for an invocation without arguments.
-pub fn greeting() -> &'static str {
-    "Hello World"
-}
+mod names;
+mod plan;
+
+pub use names::{NameError, ProjectName, TemplateName};
+pub use plan::{Entry, PlanError, ProjectPlan};
