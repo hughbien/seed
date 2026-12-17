@@ -9,6 +9,10 @@
 
 mod names;
 mod plan;
+mod render;
+mod variables;
 
 pub use names::{NameError, ProjectName, TemplateName};
-pub use plan::{Entry, PlanError, ProjectPlan};
+pub use plan::{Action, Entry, PlanError, ProjectPlan};
+pub use render::TemplateContext;
+pub use variables::{DataError, TemplateVars};

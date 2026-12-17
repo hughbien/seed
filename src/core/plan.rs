@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::ffi::OsStr;
 use std::fmt;
 use std::path::{Component, Path, PathBuf};
 
@@ -23,12 +24,64 @@ impl Entry {
     }
 }
 
+/// One operation relative to the template and project roots.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Action {
+    CreateDirectory(PathBuf),
+    CopyFile(PathBuf),
+    RenderFile {
+        source: PathBuf,
+        destination: PathBuf,
+    },
+}
+
+impl Action {
+    fn for_entry(entry: &Entry) -> Result<Self, PlanError> {
+        let path = match entry {
+            Entry::Directory(path) => return Ok(Self::CreateDirectory(path.clone())),
+            Entry::File(path) => path,
+        };
+
+        // A bare ".j2" is a dotfile with no extension and would yield an empty name.
+        if path.file_name() == Some(OsStr::new(".j2")) {
+            return Err(PlanError::InvalidOutput(path.clone()));
+        }
+        if path.extension() != Some(OsStr::new("j2")) {
+            return Ok(Self::CopyFile(path.clone()));
+        }
+
+        let stem = path
+            .file_stem()
+            .ok_or_else(|| PlanError::InvalidOutput(path.clone()))?;
+        if !valid_relative_path(Path::new(stem)) {
+            return Err(PlanError::InvalidOutput(path.clone()));
+        }
+        let destination = path.with_file_name(stem);
+        if !valid_relative_path(&destination) {
+            return Err(PlanError::InvalidOutput(path.clone()));
+        }
+        Ok(Self::RenderFile {
+            source: path.clone(),
+            destination,
+        })
+    }
+
+    pub fn destination(&self) -> &Path {
+        match self {
+            Self::CreateDirectory(path) | Self::CopyFile(path) => path,
+            Self::RenderFile { destination, .. } => destination,
+        }
+    }
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum PlanError {
     InvalidPath(PathBuf),
     DuplicatePath(PathBuf),
     MissingParent(PathBuf),
     ParentIsFile(PathBuf),
+    InvalidOutput(PathBuf),
+    OutputConflict { first: PathBuf, second: PathBuf },
 }
 
 impl fmt::Display for PlanError {
@@ -38,6 +91,15 @@ impl fmt::Display for PlanError {
             Self::DuplicatePath(path) => (path, "duplicate entry"),
             Self::MissingParent(path) => (path, "missing parent directory"),
             Self::ParentIsFile(path) => (path, "parent is a file"),
+            Self::InvalidOutput(path) => (path, "invalid filename after stripping .j2"),
+            Self::OutputConflict { first, second } => {
+                return write!(
+                    f,
+                    "template entries '{}' and '{}' have the same destination",
+                    first.display(),
+                    second.display()
+                );
+            }
         };
         write!(f, "invalid template entry '{}': {reason}", path.display())
     }
@@ -51,6 +113,7 @@ pub struct ProjectPlan {
     template_name: TemplateName,
     project_name: ProjectName,
     entries: Vec<Entry>,
+    actions: Vec<Action>,
 }
 
 impl ProjectPlan {
@@ -79,10 +142,24 @@ impl ProjectPlan {
                 }
             }
         }
+        let actions = entries
+            .iter()
+            .map(Action::for_entry)
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut outputs = HashMap::new();
+        for (entry, action) in entries.iter().zip(&actions) {
+            if let Some(first) = outputs.insert(action.destination(), entry.path()) {
+                return Err(PlanError::OutputConflict {
+                    first: first.to_owned(),
+                    second: entry.path().to_owned(),
+                });
+            }
+        }
         Ok(Self {
             template_name,
             project_name,
             entries,
+            actions,
         })
     }
 
@@ -96,6 +173,11 @@ impl ProjectPlan {
 
     pub fn entries(&self) -> &[Entry] {
         &self.entries
+    }
+
+    /// Validated output actions, ordered so directories precede their contents.
+    pub fn actions(&self) -> &[Action] {
+        &self.actions
     }
 }
 
@@ -156,6 +238,69 @@ mod tests {
                 Directory("src/bin".into()),
                 File("src/main.rs".into()),
             ]
+        );
+    }
+
+    #[test]
+    fn only_regular_files_with_a_final_lowercase_j2_suffix_are_rendered() {
+        let plan = plan(vec![
+            File("docs.j2/README.j2.j2".into()),
+            File("plain.J2".into()),
+            Directory("docs.j2".into()),
+            File(".gitignore.j2".into()),
+        ])
+        .unwrap();
+        assert_eq!(
+            plan.actions(),
+            [
+                Action::RenderFile {
+                    source: ".gitignore.j2".into(),
+                    destination: ".gitignore".into(),
+                },
+                Action::CreateDirectory("docs.j2".into()),
+                Action::CopyFile("plain.J2".into()),
+                Action::RenderFile {
+                    source: "docs.j2/README.j2.j2".into(),
+                    destination: "docs.j2/README.j2".into(),
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn rejects_empty_and_traversing_rendered_names() {
+        for path in [".j2", "..j2", "...j2", "src/...j2"] {
+            assert_eq!(
+                plan(vec![Directory("src".into()), File(path.into())]).unwrap_err(),
+                PlanError::InvalidOutput(path.into())
+            );
+        }
+    }
+
+    #[test]
+    fn rendered_files_cannot_replace_files_or_directories() {
+        for other in [File("output".into()), Directory("output".into())] {
+            assert_eq!(
+                plan(vec![File("output.j2".into()), other]).unwrap_err(),
+                PlanError::OutputConflict {
+                    first: "output".into(),
+                    second: "output.j2".into(),
+                }
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn strips_the_suffix_without_decoding_the_filename() {
+        use std::ffi::OsStr;
+        use std::os::unix::ffi::OsStrExt;
+
+        let name = OsStr::from_bytes(b"data-\xff.j2");
+        let plan = plan(vec![File(name.into())]).unwrap();
+        assert_eq!(
+            plan.actions()[0].destination().as_os_str().as_bytes(),
+            b"data-\xff"
         );
     }
 

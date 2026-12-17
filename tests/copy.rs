@@ -14,10 +14,7 @@ fn copies_the_contents_verbatim_without_an_extra_directory_level() {
     }
     let files: &[(&str, &[u8])] = &[
         (".gitignore", b"target\n"),
-        (
-            "Cargo.toml.j2",
-            b"name = \"{{ project_name }}\"\r\n{% invalid",
-        ),
+        ("Cargo.toml", b"name = \"{{ project_name }}\"\r\n{% invalid"),
         ("assets/logo.png", b"\x89PNG\0\xff\xfe"),
         ("src/main.rs", b"fn main() {}\n"),
     ];
