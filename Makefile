@@ -1,4 +1,4 @@
-.PHONY: build release install run test lint fmt check clean
+.PHONY: build release install run test lint fmt md-lint md-fmt check clean
 
 build:
 	cargo build
@@ -22,6 +22,12 @@ lint:
 
 fmt:
 	cargo fmt --all
+
+md-lint:
+	rumdl check
+
+md-fmt:
+	rumdl check --fix
 
 check: lint test
 

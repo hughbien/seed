@@ -246,8 +246,24 @@ Git profile: {{ git }}
 
 ## Development
 
-Run these commands from the repository root with Rust, Cargo, rustfmt, Clippy, and Git installed.
-Git integration tests use disposable local repositories and stand-ins for `ssh`, `scp`, and `gh`.
+The compiled `seed` binary has no runtime dependencies to install for basic scaffolding.
+The optional `--git` flag requires Git. See [Git profiles](#git-profiles) for the tools each
+profile needs.
+
+### Development dependencies
+
+- Rust and Cargo to build and test `seed`.
+- `rustfmt` and Clippy to format and lint Rust code.
+- `make` to run the targets below.
+- `rumdl` on your `PATH` for `make md-fmt` and `make md-lint` only.
+- Git for integration tests, which use temporary local repositories and stand-ins for `ssh`,
+  `scp`, and `gh`.
+
+Cargo fetches the library dependencies.
+
+### Make targets
+
+Run these commands from the repository root.
 
 | Command | Action |
 |---------|--------|
@@ -256,9 +272,11 @@ Git integration tests use disposable local repositories and stand-ins for `ssh`,
 | `make install` | Build and copy the release binary to `$INSTALL_DIR/seed`. |
 | `make run` | Run the CLI. Pass flags with `make run ARGS=--help`. |
 | `make test` | Run tests for both crates and the CLI integration tests. |
-| `make lint` | Check formatting and treat Clippy warnings as errors. |
+| `make lint` | Check Rust formatting and treat Clippy warnings as errors. |
 | `make fmt` | Format the Rust source and tests. |
-| `make check` | Run lint checks and tests. |
+| `make md-fmt` | Run `rumdl check --fix` to fix Markdown issues in place. |
+| `make md-lint` | Run `rumdl check` to report Markdown issues without editing files. |
+| `make check` | Run `make lint` and `make test`. |
 | `make clean` | Remove build artifacts. |
 
 ## Architecture
