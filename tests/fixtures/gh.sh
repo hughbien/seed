@@ -17,13 +17,22 @@ esac
 repo="$HOME/server/github.git"
 mkdir "$repo"
 git init --quiet --bare --template= "$repo"
-echo "https://github.invalid/$name"
+case "$FAULT" in
+    no_url) echo "private-token" ;;
+    wrong_url) echo "https://github.invalid/test/other" ;;
+    multiple_urls)
+        echo "https://github.invalid/$name"
+        echo "https://github.invalid/other/hello"
+        ;;
+    *) echo "https://github.invalid/$name" ;;
+esac
 git remote add origin "git@github.invalid:$name.git"
 if [ "$FAULT" = push ]; then
     echo "private-token" >&2
     exit 4
 fi
-git push --quiet "$repo" HEAD
+# Match gh's push, including Git's upstream tracking message on stdout.
+git -c remote.origin.pushurl="$repo" push --set-upstream origin HEAD
 case "$FAULT" in
     extra) git -C "$repo" tag unexpected ;;
     race) mkdir "$HOME/work/hello" ;;

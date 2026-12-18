@@ -41,10 +41,7 @@ pub(super) fn create(
         ]),
         "gh repo create",
     )?;
-    // gh prints the new repository URL before it sets up origin and pushes.
-    let created = std::str::from_utf8(&output.stdout)
-        .ok()
-        .and_then(|s| created_repository(s.trim(), repository));
+    let created = created_repository(&output.stdout, repository);
     if let Some((_, name)) = created {
         *remote = Remote::Created(name.to_owned());
     }
@@ -89,8 +86,16 @@ fn git_value(work: &Path, args: &[&str]) -> Result<String, String> {
         .map_err(|_| format!("invalid output from git {}", args[0]))
 }
 
-fn created_repository<'a>(url: &'a str, expected: &str) -> Option<(&'a str, &'a str)> {
-    let (host, full_name) = url.strip_prefix("https://")?.split_once('/')?;
+fn created_repository<'a>(stdout: &'a [u8], expected: &str) -> Option<(&'a str, &'a str)> {
+    // gh prints the URL on its own line. Git can also print localized push status to stdout.
+    let mut urls = stdout
+        .split(|&byte| byte == b'\n')
+        .filter_map(|line| line.trim_ascii().strip_prefix(b"https://"));
+    let url = std::str::from_utf8(urls.next()?).ok()?;
+    if urls.next().is_some() {
+        return None;
+    }
+    let (host, full_name) = url.split_once('/')?;
     let (owner, name) = full_name.split_once('/')?;
     if owner.is_empty() || name.contains('/') || full_name.contains(char::is_control) {
         return None;

@@ -455,6 +455,25 @@ fn existing_github_repository_is_never_reused() {
 }
 
 #[test]
+fn github_requires_one_matching_repository_url_even_when_the_push_succeeds() {
+    for fault in ["no_url", "wrong_url", "multiple_urls"] {
+        let sandbox = fixture();
+        sandbox
+            .scaffold()
+            .arg("private")
+            .env("FAULT", fault)
+            .assert()
+            .code(1)
+            .stdout("")
+            .stderr(contains("cannot verify the GitHub repository"))
+            .stderr(contains("may already exist"))
+            .stderr(contains("private-token").not());
+        sandbox.assert_no_project();
+        assert!(sandbox.home.path().join("server/github.git/HEAD").is_file());
+    }
+}
+
+#[test]
 fn github_failures_preserve_remote_and_report_the_failed_step_without_secrets() {
     for (fault, reason) in [
         ("push", "gh repo create --push failed"),
