@@ -125,6 +125,38 @@ fn git(repo: &Path, args: &[&str]) -> String {
 }
 
 #[test]
+fn short_git_and_config_flags_select_default_and_named_profiles() {
+    for (profile, expected) in [(None, "offline"), (Some("local"), "local")] {
+        let sandbox = fixture();
+        let config = sandbox.home.path().join("custom.toml");
+        fs::write(
+            &config,
+            r#"
+[git]
+default = "offline"
+[git.profiles.offline]
+type = "local"
+[git.profiles.local]
+type = "local"
+"#,
+        )
+        .unwrap();
+        sandbox
+            .seed()
+            .args(["hello", "-t", "cli", "-D", "git=separate", "-g"])
+            .args(profile)
+            .arg("-c")
+            .arg(config)
+            .assert()
+            .success()
+            .stdout("")
+            .stderr("");
+        sandbox.assert_files(expected);
+        assert!(sandbox.work.join("hello/.git/HEAD").is_file());
+    }
+}
+
+#[test]
 fn local_init_uses_the_selected_config_and_ignores_inherited_repository_paths() {
     let sandbox = fixture();
     let home = sandbox.home.path();

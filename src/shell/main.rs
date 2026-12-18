@@ -35,11 +35,11 @@ struct Cli {
     ///
     /// SSH and GitHub profiles create remotes. GitHub pushes an empty initial commit.
     /// Generated files remain local and unstaged.
-    #[arg(long, value_name = "PROFILE", value_parser = NonEmptyStringValueParser::new())]
+    #[arg(short, long, value_name = "PROFILE", value_parser = NonEmptyStringValueParser::new())]
     git: Option<Option<String>>,
 
     /// Read Git profiles from this file instead of ~/.seed/config.toml
-    #[arg(long, value_name = "PATH", requires = "git")]
+    #[arg(short, long, value_name = "PATH", requires = "git")]
     config: Option<PathBuf>,
 }
 

@@ -61,8 +61,8 @@ fn help_shows_usage_and_options() {
             .stdout(contains("<PROJECT>"))
             .stdout(contains("-t, --type <TYPE>"))
             .stdout(contains("-D, --data <KEY=VALUE|KEY:=JSON>"))
-            .stdout(contains("--git [<PROFILE>]"))
-            .stdout(contains("--config <PATH>"))
+            .stdout(contains("-g, --git [<PROFILE>]"))
+            .stdout(contains("-c, --config <PATH>"))
             .stdout(contains("seed hello_world --type cli"))
             .stdout(contains("--help"))
             .stderr("");
@@ -173,6 +173,7 @@ fn invalid_git_options_are_usage_errors() {
         &["hello", "--git", ""],
         &["hello", "--git", "--git", "home"],
         &["hello", "--config", "other.toml"],
+        &["hello", "-c", "other.toml"],
         &["--git", "hello"],
     ] {
         sandbox
