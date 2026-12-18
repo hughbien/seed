@@ -1,7 +1,14 @@
-.PHONY: build run test lint fmt check clean
+.PHONY: build release install run test lint fmt check clean
 
 build:
 	cargo build
+
+release:
+	cargo build --release
+
+install: release
+	@mkdir -p "$${INSTALL_DIR:?Set INSTALL_DIR to the destination directory}"
+	cp "$${CARGO_TARGET_DIR:-target}/release/seed" "$$INSTALL_DIR/"
 
 run:
 	@cargo run --quiet -- $(ARGS)

@@ -253,6 +253,8 @@ Git integration tests use disposable local repositories and stand-ins for `ssh`,
 | Command | Action |
 |---------|--------|
 | `make build` | Build the debug binary in `target/debug/`. |
+| `make release` | Build the optimized binary at `target/release/seed`. |
+| `make install` | Build and copy the release binary to `$INSTALL_DIR/seed`. |
 | `make run` | Run the CLI. Pass flags with `make run ARGS=--help`. |
 | `make test` | Run tests for both crates and the CLI integration tests. |
 | `make lint` | Check formatting and treat Clippy warnings as errors. |
