@@ -1,4 +1,4 @@
-# seed
+# Seed
 
 ## Functional core and imperative shell
 

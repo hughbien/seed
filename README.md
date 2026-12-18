@@ -1,4 +1,4 @@
-# seed
+# Seed
 
 `seed` is a lightweight CLI for scaffolding new projects from your own templates. Save the files
 you reuse in `~/.seed/` and choose a template by name when you start a project.
@@ -228,7 +228,7 @@ If remote setup fails, `seed` leaves the local destination untouched. It never r
 deletes an existing remote. If a remote was created before a later failure or the connection
 dropped during creation, inspect the reported remote before retrying.
 
-### Using Git in templates
+### Using `git` in templates
 
 `{{ git }}` exposes the selected profile name. It is always defined and is `none` when Git is
 disabled. Use `{{ git or "" }}` for blank output in that case. Passing `-D git=example` sets
