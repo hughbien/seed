@@ -5,16 +5,13 @@ you reuse in `~/.seed/` and choose a template by name when you start a project.
 
 ## Install
 
-Install from GitHub with Cargo.
+Install from GitHub:
 
 ```sh
-cargo install --git https://github.com/hughbien/seed.git
-```
-
-For local development, run this from the repository root.
-
-```sh
-cargo install --path .
+git clone https://github.com/hughbien/seed
+cd seed
+cargo build --release
+cp target/release/seed path/to/bin/.
 ```
 
 ## Usage
@@ -219,7 +216,9 @@ with no commits. GitHub receives one empty commit, including your Git author nam
 - **GitHub** requires a configured Git identity and an authenticated
   [GitHub CLI](https://cli.github.com/manual/gh_repo_create). The owner defaults to the active
   account. Visibility defaults to `private`. Use `public` to make the repository public or
-  `internal` with an eligible organization as `owner`.
+  `internal` with an eligible organization as `owner`. After verifying the initial push, `seed`
+  uses `gh api graphql` to disable the wiki, issues, sponsorships, discussions, projects, and
+  pull requests. GitHub's "Preserve this repository" setting stays at its default.
 
 Both remote types set `origin`. All profiles skip Git's template files and disable hooks for
 setup commands. Git mode reserves `.git` in project names and output paths. You can include
@@ -261,14 +260,6 @@ Git integration tests use disposable local repositories and stand-ins for `ssh`,
 | `make fmt` | Format the Rust source and tests. |
 | `make check` | Run lint checks and tests. |
 | `make clean` | Remove build artifacts. |
-
-### TODO
-
-- [x] Copy ordinary files and directories with `seed hello --type cli`.
-- [x] Render `.j2` files with MiniJinja.
-- [x] Pass command-line arguments to templates with `-D` or `--data`.
-- [x] Initialize a Git repository with `--git`.
-- [x] Select a named local, SSH, or GitHub profile with `--git <PROFILE>`.
 
 ## Architecture
 
@@ -341,6 +332,7 @@ sequenceDiagram
     opt Git requested
         alt GitHub profile
             Shell->>Git: Create remote, push empty commit, verify refs
+            Shell->>Git: Disable repository features with gh
         else SSH profile
             Shell->>Git: Recheck remote for unexpected refs
         end

@@ -226,7 +226,7 @@ fn ssh_clones_the_new_empty_bare_repository_for_explicit_and_default_profiles() 
 }
 
 #[test]
-fn github_pushes_only_one_empty_commit_with_requested_visibility() {
+fn github_pushes_one_empty_commit_and_disables_features_for_each_visibility() {
     for (profile, name, flag) in [
         ("private", "hello", "--private"),
         ("public", "hello", "--public"),
@@ -258,9 +258,24 @@ fn github_pushes_only_one_empty_commit_with_requested_visibility() {
         }
         cmd.assert().success().stdout("").stderr("");
         sandbox.assert_files(profile);
-        assert!(sandbox.calls().starts_with(&format!(
+        let calls = sandbox.calls();
+        assert!(calls.starts_with(&format!(
             "gh repo create {name} --source=. --remote=origin {flag} --push\n"
         )));
+        assert!(calls.contains("gh repo view https://github.invalid/"));
+        assert_eq!(calls.matches("gh api graphql").count(), 1);
+        assert!(calls.contains("updateRepository(input:"));
+        assert!(calls.contains("repositoryId: $id"));
+        for feature in [
+            "Wiki",
+            "Issues",
+            "Sponsorships",
+            "Discussions",
+            "Projects",
+            "PullRequests",
+        ] {
+            assert!(calls.contains(&format!("has{feature}Enabled: false")));
+        }
         let remote = home.join("server/github.git");
         assert_eq!(git(&remote, &["rev-list", "--count", "--all"]), "1");
         assert_eq!(git(&remote, &["ls-tree", "-r", "HEAD"]), "");
@@ -479,6 +494,16 @@ fn github_failures_preserve_remote_and_report_the_failed_step_without_secrets() 
         ("push", "gh repo create --push failed"),
         ("extra", "refs do not match"),
         ("origin", "origin does not match"),
+        ("lookup", "gh repo view failed"),
+        ("renamed", "cannot verify the GitHub repository"),
+        (
+            "update",
+            "gh api graphql to disable repository features failed",
+        ),
+        (
+            "wrong_id",
+            "cannot verify the GitHub repository feature update",
+        ),
     ] {
         let sandbox = fixture();
         sandbox
@@ -490,8 +515,13 @@ fn github_failures_preserve_remote_and_report_the_failed_step_without_secrets() 
             .stdout("")
             .stderr(contains(reason))
             .stderr(contains("test/hello"))
+            .stderr(contains("left in place"))
             .stderr(contains("private-token").not());
         sandbox.assert_no_project();
+        assert_eq!(
+            sandbox.calls().contains("gh api graphql"),
+            matches!(fault, "update" | "wrong_id")
+        );
         assert!(sandbox.home.path().join("server/github.git/HEAD").is_file());
     }
 }

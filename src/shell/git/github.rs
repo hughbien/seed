@@ -1,6 +1,7 @@
 use std::path::Path;
 
 use seed_core::Visibility;
+use serde::Deserialize;
 
 use super::{Remote, checked, command, git, run};
 use crate::copy::PreparedProject;
@@ -76,6 +77,65 @@ pub(super) fn create(
     )?;
     if refs != format!("{commit}\t{branch}\n").as_bytes() {
         return Err("GitHub refs do not match the empty initial commit".into());
+    }
+    disable_features(work, host, name)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Repository {
+    id: String,
+    name_with_owner: String,
+}
+
+fn disable_features(work: &Path, host: &str, name: &str) -> Result<(), String> {
+    // Use the verified URL even when gh chose the owner or a non-default host.
+    let output = checked(
+        command(work, "gh").args([
+            "repo",
+            "view",
+            &format!("https://{host}/{name}"),
+            "--json",
+            "id,nameWithOwner",
+        ]),
+        "gh repo view",
+    )?;
+    let repo: Repository = serde_json::from_slice(&output)
+        .map_err(|_| "invalid repository returned by gh repo view")?;
+    if repo.id.is_empty() || !repo.name_with_owner.eq_ignore_ascii_case(name) {
+        return Err("cannot verify the GitHub repository before disabling features".into());
+    }
+
+    let query = "query=mutation($id: ID!) {
+        updateRepository(input: {
+            repositoryId: $id
+            hasWikiEnabled: false
+            hasIssuesEnabled: false
+            hasSponsorshipsEnabled: false
+            hasDiscussionsEnabled: false
+            hasProjectsEnabled: false
+            hasPullRequestsEnabled: false
+        }) {
+            repository { id }
+        }
+    }";
+    let updated = checked(
+        command(work, "gh").args([
+            "api",
+            "graphql",
+            "--hostname",
+            host,
+            "-f",
+            &format!("id={}", repo.id),
+            "-f",
+            query,
+            "--jq",
+            ".data.updateRepository.repository.id",
+        ]),
+        "gh api graphql to disable repository features",
+    )?;
+    if updated.trim_ascii() != repo.id.as_bytes() {
+        return Err("cannot verify the GitHub repository feature update".into());
     }
     Ok(())
 }
