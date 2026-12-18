@@ -3,6 +3,7 @@ mod common;
 use std::fs;
 
 use common::Sandbox;
+use predicates::prelude::PredicateBooleanExt;
 use predicates::str::contains;
 
 #[test]
@@ -57,14 +58,21 @@ fn help_shows_usage_and_options() {
             .arg(flag)
             .assert()
             .success()
+            .stdout(contains("Scaffold new projects from templates"))
             .stdout(contains("Usage: seed"))
             .stdout(contains("<PROJECT>"))
+            .stdout(contains("Name of the new project"))
             .stdout(contains("-t, --type <TYPE>"))
             .stdout(contains("-D, --data <KEY=VALUE|KEY:=JSON>"))
             .stdout(contains("-g, --git [<PROFILE>]"))
+            .stdout(contains("Initialize a git repository"))
             .stdout(contains("-c, --config <PATH>"))
-            .stdout(contains("seed hello_world --type cli"))
-            .stdout(contains("--help"))
+            .stdout(contains(
+                "Use custom config file, defaults to ~/.seed/config.toml",
+            ))
+            .stdout(contains("-h, --help"))
+            .stdout(contains("Print help\n"))
+            .stdout(contains("Examples:").not())
             .stderr("");
     }
     assert!(!sandbox.home.path().join(".seed").exists());

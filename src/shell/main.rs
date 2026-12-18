@@ -13,13 +13,9 @@ use seed_core::{
 };
 
 #[derive(Parser)]
-#[command(
-    version,
-    about = "Create a project by rendering .j2 templates and copying other files",
-    after_help = "Examples:\n  seed hello_world --type cli -D 'author=Hugh Bien' -D 'tests:=false'\n  seed hello_world -t cli --git\n  seed hello_world -t cli --git private"
-)]
+#[command(version, about = "Scaffold new projects from templates")]
 struct Cli {
-    /// Name of the new directory in the current working directory
+    /// Name of the new project
     #[arg(value_name = "PROJECT")]
     project_name: ProjectName,
 
@@ -31,14 +27,11 @@ struct Cli {
     #[arg(short = 'D', long = "data", value_name = "KEY=VALUE|KEY:=JSON")]
     data: Vec<String>,
 
-    /// Create a Git repository using the named profile or git.default
-    ///
-    /// SSH and GitHub profiles create remotes. GitHub pushes an empty initial commit.
-    /// Generated files remain local and unstaged.
+    /// Initialize a git repository
     #[arg(short, long, value_name = "PROFILE", value_parser = NonEmptyStringValueParser::new())]
     git: Option<Option<String>>,
 
-    /// Read Git profiles from this file instead of ~/.seed/config.toml
+    /// Use custom config file, defaults to ~/.seed/config.toml
     #[arg(short, long, value_name = "PATH", requires = "git")]
     config: Option<PathBuf>,
 }
