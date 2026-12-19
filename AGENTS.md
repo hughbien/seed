@@ -30,7 +30,7 @@
 
 ## Verification
 
-- Run `make check` from the repository root to check formatting, lint both crates, and run tests.
+- Run `make verify` from the repository root to check formatting, lint both crates, and run tests.
 - Test pure logic in core. Check arguments and exit codes in `tests/cli.rs`, copying in
   `tests/copy.rs`, and rendering in `tests/render.rs`. Use `tests/common` to set home and cwd on
   each child process so tests leave the user's templates untouched.

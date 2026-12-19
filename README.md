@@ -272,14 +272,15 @@ Run these commands from the repository root.
 | `make install` | Build and copy the release binary to `$INSTALL_DIR/seed`. |
 | `make run` | Run the CLI. Pass flags with `make run ARGS=--help`. |
 | `make test` | Run tests for both crates and the CLI integration tests. |
+| `make check` | Run `cargo check --all-targets` by default, without running tests. |
 | `make lint` | Check Rust formatting and treat Clippy warnings as errors. |
 | `make fmt` | Format the Rust source and tests. |
 | `make md-fmt` | Run `rumdl check --fix` to fix Markdown issues in place. |
 | `make md-lint` | Run `rumdl check` to report Markdown issues without editing files. |
-| `make check` | Run `make lint` and `make test` for the entire project. |
+| `make verify` | Run `make lint` and `make test` for the entire project, ignoring `ARGS`. |
 | `make clean` | Remove build artifacts. |
 
-Use `ARGS` to narrow scope of a command for: `run`, `test`, `lint`, `fmt`, `md-lint`, and `md-fmt`.
+Use `ARGS` to narrow the scope of `check`, `test`, `lint`, `fmt`, `md-lint`, and `md-fmt`.
 
 ## Architecture
 

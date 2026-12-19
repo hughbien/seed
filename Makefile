@@ -1,4 +1,4 @@
-.PHONY: build release install run test lint fmt md-lint md-fmt check clean
+.PHONY: build release install run check test lint fmt md-lint md-fmt verify clean
 
 build:
 	cargo build
@@ -19,6 +19,13 @@ run:
 # make test ARGS="--test cli single -- --exact"  # One test
 test:
 	cargo test $(ARGS)
+
+# make check                    # Check all targets
+# make check ARGS=--lib         # Library (src/core)
+# make check ARGS="--bin seed"  # Binary (src/shell)
+# make check ARGS="--test cli"  # Integration test (tests/cli.rs)
+check:
+	cargo check $(or $(ARGS),--all-targets)
 
 # make lint                    # Lint all targets
 # make lint ARGS=--lib         # Library (src/core)
@@ -50,9 +57,9 @@ md-lint:
 md-fmt:
 	rumdl check --fix $(ARGS)
 
-# Always run full checks and tests, even if ARGS is set.
-check: override ARGS :=
-check: lint test
+# Always run full lint and tests, even if ARGS is set.
+verify: override ARGS :=
+verify: lint test
 
 clean:
 	cargo clean
