@@ -13,22 +13,45 @@ install: release
 run:
 	@cargo run --quiet -- $(ARGS)
 
+# make test                         # All tests
+# make test ARGS=plan::tests::      # Tests in the plan module
+# make test ARGS="--test cli"       # Integration tests in tests/cli.rs
+# make test ARGS="--test cli single -- --exact"  # One test
 test:
-	cargo test
+	cargo test $(ARGS)
 
+# make lint                    # Lint all targets
+# make lint ARGS=--lib         # Library (src/core)
+# make lint ARGS="--bin seed"  # Binary (src/shell)
+# make lint ARGS="--test cli"  # Integration test (tests/cli.rs)
 lint:
-	cargo fmt --all --check
-	cargo clippy --all-targets -- -D warnings
+	$(if $(ARGS),,cargo fmt --all --check)
+	cargo clippy $(or $(ARGS),--all-targets) -- -D warnings
 
+# make fmt                                       # Format all targets
+# make fmt ARGS=src/core/plan.rs                 # One file
+# make fmt ARGS="src/core/plan.rs tests/cli.rs"  # Multiple files
 fmt:
-	cargo fmt --all
+ifeq ($(filter-out --check,$(ARGS)),)
+	cargo fmt --all $(ARGS)
+else
+	rustfmt --edition 2024 --config skip_children=true $(ARGS)
+endif
 
+# make md-lint                              # Lint all Markdown files
+# make md-lint ARGS=README.md               # One file
+# make md-lint ARGS="README.md AGENTS.md"   # Multiple files
 md-lint:
-	rumdl check
+	rumdl check $(ARGS)
 
+# make md-fmt                              # Format all Markdown files
+# make md-fmt ARGS=README.md               # One file
+# make md-fmt ARGS="README.md AGENTS.md"   # Multiple files
 md-fmt:
-	rumdl check --fix
+	rumdl check --fix $(ARGS)
 
+# Always run full checks and tests, even if ARGS is set.
+check: override ARGS :=
 check: lint test
 
 clean:

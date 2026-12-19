@@ -276,8 +276,10 @@ Run these commands from the repository root.
 | `make fmt` | Format the Rust source and tests. |
 | `make md-fmt` | Run `rumdl check --fix` to fix Markdown issues in place. |
 | `make md-lint` | Run `rumdl check` to report Markdown issues without editing files. |
-| `make check` | Run `make lint` and `make test`. |
+| `make check` | Run `make lint` and `make test` for the entire project. |
 | `make clean` | Remove build artifacts. |
+
+Use `ARGS` to narrow scope of a command for: `run`, `test`, `lint`, `fmt`, `md-lint`, and `md-fmt`.
 
 ## Architecture
 
