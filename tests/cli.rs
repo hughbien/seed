@@ -229,3 +229,111 @@ fn missing_or_invalid_git_configuration_fails_before_template_lookup() {
     }
     assert_eq!(sandbox.work.read_dir().unwrap().count(), 0);
 }
+
+fn assert_completion(sandbox: &Sandbox, args: &[&str], expected: &str) {
+    sandbox
+        .seed()
+        .env("SEED_COMPLETE", "bash")
+        .env("_CLAP_COMPLETE_INDEX", args.len().to_string())
+        .env("_CLAP_IFS", "\n")
+        .args(["--", "seed"])
+        .args(args)
+        .assert()
+        .success()
+        .stdout(expected.to_owned())
+        .stderr("");
+}
+
+#[test]
+fn completes_only_valid_immediate_template_directories() {
+    let sandbox = Sandbox::new();
+    assert_completion(&sandbox, &["app", "--type", ""], "");
+    assert!(!sandbox.home.path().join(".seed").exists());
+
+    sandbox.template("web app");
+    sandbox.template("cli/src");
+    let root = sandbox.home.path().join(".seed");
+    fs::write(root.join("config.toml"), "[invalid").unwrap();
+    #[cfg(unix)]
+    {
+        sandbox.template("bad\nname");
+        sandbox.template(r"bad\path");
+        std::os::unix::fs::symlink(root.join("cli"), root.join("link")).unwrap();
+    }
+    assert_completion(&sandbox, &["app", "--type", ""], "cli\nweb app");
+    assert_completion(&sandbox, &["app", "-t", "we"], "web app");
+    assert_eq!(sandbox.work.read_dir().unwrap().count(), 0);
+}
+
+#[test]
+fn completes_git_profiles_from_the_selected_config_without_scaffolding() {
+    let sandbox = Sandbox::new();
+    sandbox.template("cli");
+    let config = sandbox.home.path().join(".seed/config.toml");
+    let args = ["app", "-t", "cli", "--git", ""];
+    assert_completion(&sandbox, &args, "");
+    fs::write(&config, "[invalid").unwrap();
+    assert_completion(&sandbox, &args, "");
+    fs::write(
+        config,
+        "[git.profiles.work]\ntype='github'\nowner='org'\n[git.profiles.home]\ntype='local'",
+    )
+    .unwrap();
+    assert_completion(&sandbox, &args, "home\nwork");
+    assert_completion(&sandbox, &["app", "-g", "wo"], "work");
+    fs::write(
+        sandbox.work.join("other.toml"),
+        "[git.profiles.team]\ntype='local'",
+    )
+    .unwrap();
+    for opts in [
+        &["-c", "other.toml", "-g", ""][..],
+        &["--config=other.toml", "--git", "t"],
+    ] {
+        assert_completion(&sandbox, opts, "team");
+    }
+    assert_eq!(sandbox.work.read_dir().unwrap().count(), 1);
+}
+
+#[cfg(unix)]
+#[test]
+fn bash_completes_equals_syntax_and_quotes_names() {
+    let sandbox = Sandbox::new();
+    sandbox.template("web app");
+    fs::write(
+        sandbox.work.join("other.toml"),
+        "[git.profiles.'work$team']\ntype='local'",
+    )
+    .unwrap();
+    assert_cmd::Command::new("bash")
+        .current_dir(&sandbox.work)
+        .env("HOME", sandbox.home.path())
+        .env_remove("BASH_ENV")
+        .env("SEED_BIN", assert_cmd::cargo::cargo_bin!("seed"))
+        .args([
+            "--noprofile",
+            "--norc",
+            "-c",
+            r#"
+            seed() { "$SEED_BIN" "$@"; }
+            eval "$(SEED_COMPLETE=bash seed)"
+            complete -p seed > /dev/null
+            COMP_WORDS=(seed app --type = we)
+            COMP_CWORD=4
+            _seed_complete seed we =
+            printf '%s\n' "${COMPREPLY[@]}"
+            COMP_WORDS=(seed app --type=we)
+            COMP_CWORD=2
+            _seed_complete seed we app
+            printf '%s\n' "${COMPREPLY[@]}"
+            COMP_WORDS=(seed app -D key = value --config = other.toml --git = w)
+            COMP_CWORD=11
+            _seed_complete seed w =
+            printf '%s\n' "${COMPREPLY[@]}"
+        "#,
+        ])
+        .assert()
+        .success()
+        .stdout("web\\ app\nweb\\ app\nwork\\$team\n")
+        .stderr("");
+}

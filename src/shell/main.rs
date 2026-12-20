@@ -1,3 +1,4 @@
+mod completion;
 mod copy;
 mod git;
 mod scan;
@@ -37,6 +38,9 @@ struct Cli {
 }
 
 fn main() -> ExitCode {
+    if let Some(status) = completion::complete() {
+        return status;
+    }
     let cli = Cli::parse();
     let vars = TemplateVars::parse(&cli.data).unwrap_or_else(|e| {
         Cli::command()
@@ -52,10 +56,13 @@ fn main() -> ExitCode {
     }
 }
 
+fn templates_dir() -> Option<PathBuf> {
+    env::home_dir().map(|home| home.join(".seed"))
+}
+
 fn run(cli: Cli, vars: &TemplateVars) -> Result<(), String> {
-    let home = env::home_dir().ok_or("could not determine the home directory")?;
+    let templates = templates_dir().ok_or("could not determine the home directory")?;
     let cwd = env::current_dir().map_err(|e| format!("cannot read the working directory: {e}"))?;
-    let templates = home.join(".seed");
     let profile = resolve_profile(&cli, &templates)?;
     let destination = cwd.join(cli.project_name.as_str());
     if profile.is_some() {

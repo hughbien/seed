@@ -14,6 +14,22 @@ cargo build --release
 cp target/release/seed path/to/bin/.
 ```
 
+### Tab completion
+
+With `seed` on your `PATH`, run the following line in Bash. Add it to `~/.bashrc` or
+`~/.bash_profile` to enable completion in new shells.
+
+```bash
+eval "$(SEED_COMPLETE=bash seed)"
+```
+
+In Zsh, add `source <(SEED_COMPLETE=zsh seed)` to `~/.zshrc` after `compinit`.
+
+Type `seed hello --type`, a space, and Tab to complete a directory name from `~/.seed/`.
+After `--git` and a space, Tab completes profile names from `git.profiles` in `~/.seed/config.toml`.
+To use a different file, put `--config ./profiles.toml` before `--git`. Both short flags
+(`-t` and `-g`) work too. Seed reads the current names each time you press Tab.
+
 ## Usage
 
 Put your starter files in `~/.seed/cli/`. From the directory where you want your new project, run
@@ -258,6 +274,7 @@ profile needs.
 - `rumdl` on your `PATH` for `make md-fmt` and `make md-lint` only.
 - Git for integration tests, which use temporary local repositories and stand-ins for `ssh`,
   `scp`, and `gh`.
+- Bash for the completion test on Unix.
 
 Cargo fetches the library dependencies.
 

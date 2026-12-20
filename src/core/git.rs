@@ -93,13 +93,8 @@ impl fmt::Display for GitConfigError {
 
 impl std::error::Error for GitConfigError {}
 
-impl GitProfile {
-    /// Resolve both the name visible to templates and the provider settings in one pass.
-    pub fn resolve(
-        text: &str,
-        request: GitRequest<'_>,
-        project: &ProjectName,
-    ) -> Result<Self, GitConfigError> {
+impl Settings {
+    fn parse(text: &str) -> Result<Self, GitConfigError> {
         use GitConfigError::Invalid;
 
         let config: Config = toml::from_str(text).map_err(|error: toml::de::Error| {
@@ -110,10 +105,7 @@ impl GitProfile {
             let location = line.map_or(String::new(), |n| format!(" near line {n}"));
             Invalid(format!("invalid TOML{location}: {}", error.message()))
         })?;
-        let Settings {
-            default,
-            mut profiles,
-        } = config.git;
+        let Settings { default, profiles } = &config.git;
         if profiles.is_empty()
             || profiles
                 .keys()
@@ -123,13 +115,35 @@ impl GitProfile {
                 "git.profiles requires nonempty profile names".into(),
             ));
         }
-        if let Some(name) = &default
+        if let Some(name) = default
             && !profiles.contains_key(name)
         {
             return Err(Invalid(format!(
                 "git.default refers to unknown profile '{name}'"
             )));
         }
+        Ok(config.git)
+    }
+}
+
+impl GitProfile {
+    /// List configured names in sorted order without selecting a profile or planning a repository.
+    pub fn names(text: &str) -> Result<Vec<String>, GitConfigError> {
+        Ok(Settings::parse(text)?.profiles.into_keys().collect())
+    }
+
+    /// Resolve both the name visible to templates and the provider settings in one pass.
+    pub fn resolve(
+        text: &str,
+        request: GitRequest<'_>,
+        project: &ProjectName,
+    ) -> Result<Self, GitConfigError> {
+        use GitConfigError::Invalid;
+
+        let Settings {
+            default,
+            mut profiles,
+        } = Settings::parse(text)?;
         let name = match request {
             GitRequest::Default => {
                 default.ok_or_else(|| Invalid("missing git.default for --git".into()))?
@@ -260,6 +274,18 @@ mod tests {
         assert!(resolve(text, GitRequest::Named("p")).is_ok());
         let invalid = format!("git.default = 'missing'\n{text}");
         assert!(resolve(&invalid, GitRequest::Default).is_err());
+    }
+
+    #[test]
+    fn lists_profile_names_without_a_default_or_project() {
+        let text = r#"
+            [git.profiles."work.team"]
+            type = "github"
+            [git.profiles.home]
+            type = "local"
+        "#;
+        assert_eq!(GitProfile::names(text).unwrap(), ["home", "work.team"]);
+        assert!(GitProfile::names("[git.profiles.'']\ntype = 'local'").is_err());
     }
 
     #[test]
