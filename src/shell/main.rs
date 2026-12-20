@@ -14,7 +14,11 @@ use seed_core::{
 };
 
 #[derive(Parser)]
-#[command(version, about = "Scaffold new projects from templates")]
+#[command(
+    version,
+    about = "Scaffold new projects from templates",
+    override_usage = "seed <PROJECT> --type <TYPE> [OPTIONS]"
+)]
 struct Cli {
     /// Name of the new project
     #[arg(value_name = "PROJECT")]

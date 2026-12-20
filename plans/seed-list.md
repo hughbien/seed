@@ -54,16 +54,23 @@ Everything under `types` is documentation only.
 | Command | Short form | Purpose |
 |---------|------------|---------|
 | `seed --list` | `seed -l` | List available project types. |
-| `seed --list --type cli` | `seed -lt cli` | Describe a project type and its documented variables. |
+| `seed --list cli` | `seed -l cli` | Describe a project type and its documented variables. |
 | `seed --list --git` | `seed -lg` | List available Git profiles. |
 
-Reuse the existing `--type` and `--git` flags and their Tab completion. Listing requires no
-project name, creates no files, and runs no Git commands.
+Listing requires no project name, creates no files, and runs no Git commands. After `seed -l`
+or `seed --list` and a space, Tab completes the same template names as `--type`.
 
-Add one line to `seed --help`.
+Show the listing forms in the usage section of `seed --help`.
 
 ```text
-  -l, --list    List project types, variables (-t), or Git profiles (-g)
+  seed --list [<TYPE>]
+  seed --list --git
+```
+
+Add one line to the options section.
+
+```text
+  -l, --list    List project types, show variables for <TYPE>, or list Git profiles (-g)
 ```
 
 ## Example output
@@ -79,10 +86,10 @@ Project types
   misc
   web    Static website with HTML, CSS, and JavaScript
 
-Run seed -lt <TYPE> to see available variables.
+Run seed -l <TYPE> to see available variables.
 ```
 
-### `seed -lt cli`
+### `seed -l cli`
 
 ```text
 cli
@@ -98,7 +105,7 @@ Usage
   seed <PROJECT> -t cli [-D KEY=VALUE]...
 ```
 
-### `seed -lt web`
+### `seed -l web`
 
 ```text
 web
@@ -132,7 +139,14 @@ Usage
   seed <PROJECT> -t <TYPE> --git [PROFILE]
 ```
 
-## Implementation note
+## Implementation notes
+
+Keep `--list` as a boolean flag so `-lg` parses as `-l` and `-g`. In listing mode, parse the
+optional positional argument as a `TemplateName`. When scaffolding, continue to parse the
+positional argument as a `ProjectName` and require `--type`.
+
+Reject `--type` in listing mode and reject a template name or profile name with `--list --git`.
+For example, `seed -l -t cli` and `seed -lg cli` should both exit with status `2`.
 
 The config parser in [src/core/git.rs](../src/core/git.rs) currently rejects unknown top-level
 fields. Update it to accept the optional `types` table so the new documentation can coexist with
