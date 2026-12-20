@@ -1,5 +1,4 @@
 use std::io::{self, Write};
-use std::path::PathBuf;
 use std::process::ExitCode;
 use std::{env, fs};
 
@@ -54,14 +53,8 @@ fn templates() -> Vec<CompletionCandidate> {
 }
 
 fn profiles() -> Vec<CompletionCandidate> {
-    // The shell calls `seed -- seed ...` with a possibly incomplete command line.
-    let path = Cli::command()
-        .ignore_errors(true)
-        .try_get_matches_from(env::args_os().skip(2))
-        .ok()
-        .and_then(|mut args| args.remove_one::<PathBuf>("config"))
-        .or_else(|| templates_dir().map(|dir| dir.join("config.toml")));
-    let Some(text) = path
+    let Some(text) = templates_dir()
+        .map(|dir| dir.join("config.toml"))
         .filter(|p| p.is_file())
         .and_then(|p| fs::read_to_string(p).ok())
     else {

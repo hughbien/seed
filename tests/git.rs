@@ -125,12 +125,11 @@ fn git(repo: &Path, args: &[&str]) -> String {
 }
 
 #[test]
-fn short_git_and_config_flags_select_default_and_named_profiles() {
+fn short_git_flag_selects_default_and_named_profiles() {
     for (profile, expected) in [(None, "offline"), (Some("local"), "local")] {
         let sandbox = fixture();
-        let config = sandbox.home.path().join("custom.toml");
         fs::write(
-            &config,
+            sandbox.home.path().join(".seed/config.toml"),
             r#"
 [git]
 default = "offline"
@@ -145,8 +144,6 @@ type = "local"
             .seed()
             .args(["hello", "-t", "cli", "-D", "git=separate", "-g"])
             .args(profile)
-            .arg("-c")
-            .arg(config)
             .assert()
             .success()
             .stdout("")
@@ -157,12 +154,9 @@ type = "local"
 }
 
 #[test]
-fn local_init_uses_the_selected_config_and_ignores_inherited_repository_paths() {
+fn local_init_ignores_inherited_repository_paths() {
     let sandbox = fixture();
     let home = sandbox.home.path();
-    let custom = home.join("custom.toml");
-    fs::write(&custom, "[git.profiles.offline]\ntype='local'").unwrap();
-    fs::write(home.join(".seed/config.toml"), "broken").unwrap();
     let templates = home.join("templates");
     fs::create_dir(&templates).unwrap();
     fs::write(templates.join("marker"), "not a seed file").unwrap();
@@ -172,21 +166,12 @@ fn local_init_uses_the_selected_config_and_ignores_inherited_repository_paths() 
         .env("GIT_DIR", home.join("outside"))
         .env("GIT_WORK_TREE", home)
         .env("GIT_TEMPLATE_DIR", templates)
-        .args([
-            "hello",
-            "-t",
-            "cli",
-            "--git=offline",
-            "-D",
-            "git=separate",
-            "--config",
-        ])
-        .arg(custom)
+        .args(["hello", "-t", "cli", "--git=local", "-D", "git=separate"])
         .assert()
         .success()
         .stdout("")
         .stderr("");
-    sandbox.assert_files("offline");
+    sandbox.assert_files("local");
     let project = sandbox.work.join("hello");
     assert!(project.join(".git/HEAD").is_file());
     assert!(!project.join(".git/marker").exists());

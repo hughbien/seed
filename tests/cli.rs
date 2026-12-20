@@ -66,10 +66,8 @@ fn help_shows_usage_and_options() {
             .stdout(contains("-D, --data <KEY=VALUE|KEY:=JSON>"))
             .stdout(contains("-g, --git [<PROFILE>]"))
             .stdout(contains("Initialize a git repository"))
-            .stdout(contains("-c, --config <PATH>"))
-            .stdout(contains(
-                "Use custom config file, defaults to ~/.seed/config.toml",
-            ))
+            .stdout(contains("--config").not())
+            .stdout(contains("-c,").not())
             .stdout(contains("-h, --help"))
             .stdout(contains("Print help\n"))
             .stdout(contains("Examples:").not())
@@ -168,6 +166,22 @@ fn unknown_flag_reports_an_error_on_stderr() {
 }
 
 #[test]
+fn rejects_config_flags_even_with_git() {
+    let sandbox = Sandbox::new();
+    for flag in ["-c", "--config"] {
+        sandbox
+            .seed()
+            .args(["hello", "-t", "cli", "--git", "local", flag, "other.toml"])
+            .assert()
+            .code(2)
+            .stdout("")
+            .stderr(contains(format!("unexpected argument '{flag}'")));
+    }
+    assert_completion(&sandbox, &["hello", "--con"], "");
+    assert_eq!(sandbox.work.read_dir().unwrap().count(), 0);
+}
+
+#[test]
 fn invalid_git_options_are_usage_errors() {
     let sandbox = Sandbox::new();
     sandbox.template("cli");
@@ -180,8 +194,6 @@ fn invalid_git_options_are_usage_errors() {
         &["hello", "--git="][..],
         &["hello", "--git", ""],
         &["hello", "--git", "--git", "home"],
-        &["hello", "--config", "other.toml"],
-        &["hello", "-c", "other.toml"],
         &["--git", "hello"],
     ] {
         sandbox
@@ -266,7 +278,7 @@ fn completes_only_valid_immediate_template_directories() {
 }
 
 #[test]
-fn completes_git_profiles_from_the_selected_config_without_scaffolding() {
+fn completes_git_profiles_without_scaffolding() {
     let sandbox = Sandbox::new();
     sandbox.template("cli");
     let config = sandbox.home.path().join(".seed/config.toml");
@@ -281,18 +293,7 @@ fn completes_git_profiles_from_the_selected_config_without_scaffolding() {
     .unwrap();
     assert_completion(&sandbox, &args, "home\nwork");
     assert_completion(&sandbox, &["app", "-g", "wo"], "work");
-    fs::write(
-        sandbox.work.join("other.toml"),
-        "[git.profiles.team]\ntype='local'",
-    )
-    .unwrap();
-    for opts in [
-        &["-c", "other.toml", "-g", ""][..],
-        &["--config=other.toml", "--git", "t"],
-    ] {
-        assert_completion(&sandbox, opts, "team");
-    }
-    assert_eq!(sandbox.work.read_dir().unwrap().count(), 1);
+    assert_eq!(sandbox.work.read_dir().unwrap().count(), 0);
 }
 
 #[cfg(unix)]
@@ -301,7 +302,7 @@ fn bash_completes_equals_syntax_and_quotes_names() {
     let sandbox = Sandbox::new();
     sandbox.template("web app");
     fs::write(
-        sandbox.work.join("other.toml"),
+        sandbox.home.path().join(".seed/config.toml"),
         "[git.profiles.'work$team']\ntype='local'",
     )
     .unwrap();
@@ -326,8 +327,8 @@ fn bash_completes_equals_syntax_and_quotes_names() {
             COMP_CWORD=2
             _seed_complete seed we app
             printf '%s\n' "${COMPREPLY[@]}"
-            COMP_WORDS=(seed app -D key = value --config = other.toml --git = w)
-            COMP_CWORD=11
+            COMP_WORDS=(seed app -D key = value --git = w)
+            COMP_CWORD=8
             _seed_complete seed w =
             printf '%s\n' "${COMPREPLY[@]}"
         "#,

@@ -27,8 +27,7 @@ In Zsh, add `source <(SEED_COMPLETE=zsh seed)` to `~/.zshrc` after `compinit`.
 
 Type `seed hello --type`, a space, and Tab to complete a directory name from `~/.seed/`.
 After `--git` and a space, Tab completes profile names from `git.profiles` in `~/.seed/config.toml`.
-To use a different file, put `--config ./profiles.toml` before `--git`. Both short flags
-(`-t` and `-g`) work too. Seed reads the current names each time you press Tab.
+Both short flags (`-t` and `-g`) work too. Seed reads the current names each time you press Tab.
 
 ## Usage
 
@@ -54,7 +53,6 @@ the template name must be single directory names. To initialize a repository, co
 | `-t <TYPE>` | `--type <TYPE>` | Select the template in `~/.seed/<TYPE>/`. Required. |
 | `-D <ARG>` | `--data <ARG>` | Pass `KEY=VALUE` or `KEY:=JSON`. Repeat for each key. |
 | `-g [PROFILE]` | `--git [PROFILE]` | Initialize Git using the named profile or `git.default`. |
-| `-c <PATH>` | `--config <PATH>` | Read Git profiles from this file. Requires `--git`. |
 | `-h` | `--help` | Show usage and options. |
 | `-V` | `--version` | Print the version. |
 
@@ -208,8 +206,6 @@ visibility = "internal"
 Omit `--git` to skip Git entirely. Bare `--git` requires `git.default`. An explicit name selects
 that profile directly. Names are case-sensitive. Put the project before `--git` so the parser
 can distinguish the project from the optional profile.
-
-To use a different config file, run `seed hello -t cli -g local -c ./profiles.toml`.
 
 | Command | Value of `git` in templates | Result with the example config |
 |---------|----------------------------|--------------------------------|

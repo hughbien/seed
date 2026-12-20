@@ -31,10 +31,6 @@ struct Cli {
     /// Initialize a git repository
     #[arg(short, long, value_name = "PROFILE", value_parser = NonEmptyStringValueParser::new())]
     git: Option<Option<String>>,
-
-    /// Use custom config file, defaults to ~/.seed/config.toml
-    #[arg(short, long, value_name = "PATH", requires = "git")]
-    config: Option<PathBuf>,
 }
 
 fn main() -> ExitCode {
@@ -88,9 +84,8 @@ fn resolve_profile(cli: &Cli, templates: &Path) -> Result<Option<GitProfile>, St
         Some(None) => GitRequest::Default,
         Some(Some(name)) => GitRequest::Named(name),
     };
-    let default_path = templates.join("config.toml");
-    let path = cli.config.as_deref().unwrap_or(&default_path);
-    let text = fs::read_to_string(path)
+    let path = templates.join("config.toml");
+    let text = fs::read_to_string(&path)
         .map_err(|e| format!("cannot read Git configuration '{}': {e}", path.display()))?;
     match GitProfile::resolve(&text, request, &cli.project_name) {
         Ok(profile) => Ok(Some(profile)),
