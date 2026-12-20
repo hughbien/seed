@@ -2,11 +2,11 @@ use std::io::{self, Write};
 use std::process::ExitCode;
 use std::{env, fs};
 
-use clap::CommandFactory;
+use clap::{ArgAction, CommandFactory, Parser};
 use clap_complete::{ArgValueCandidates, CompleteEnv, CompletionCandidate};
-use seed_core::{GitProfile, TemplateName};
+use seed_core::GitProfile;
 
-use crate::{Cli, templates_dir};
+use crate::{Cli, scan, templates_dir};
 
 pub fn complete() -> Option<ExitCode> {
     // Bash splits options at '=' and needs shell quoting for the returned values.
@@ -16,40 +16,52 @@ pub fn complete() -> Option<ExitCode> {
             Err(_) => ExitCode::FAILURE,
         });
     }
-    CompleteEnv::with_factory(|| {
-        Cli::command()
-            .mut_arg("template_name", |arg| {
-                arg.add(ArgValueCandidates::new(templates))
-            })
-            // Prefer profile names over flag suggestions after a bare --git.
-            .mut_arg("git", |arg| {
-                arg.num_args(1).add(ArgValueCandidates::new(profiles))
-            })
-    })
-    .var("SEED_COMPLETE")
-    .complete();
+    CompleteEnv::with_factory(command)
+        .var("SEED_COMPLETE")
+        .complete();
     None
 }
 
-fn templates() -> Vec<CompletionCandidate> {
-    let Some(entries) = templates_dir().and_then(|dir| fs::read_dir(dir).ok()) else {
-        return Vec::new();
-    };
-    let mut candidates = Vec::new();
-    for entry in entries {
-        let Ok(entry) = entry else { continue };
-        if !entry.file_type().is_ok_and(|kind| kind.is_dir()) {
-            continue;
-        }
-        let Ok(name) = entry.file_name().into_string() else {
-            continue;
-        };
-        if !name.contains(char::is_control) && name.parse::<TemplateName>().is_ok() {
-            candidates.push(CompletionCandidate::new(name));
-        }
+fn command() -> clap::Command {
+    // The shell passes `seed -- seed ...`. Keep combined flags such as -lg intact,
+    // but don't parse the template prefix as an argument that's already complete.
+    let mut words: Vec<_> = env::args_os().skip(2).collect();
+    let flag = words
+        .last()
+        .is_some_and(|word| word.as_encoded_bytes().starts_with(b"-"));
+    if !flag {
+        words.pop();
     }
-    candidates.sort();
-    candidates
+    if let Ok(cli) = Cli::try_parse_from(words)
+        && cli.list
+    {
+        if flag || cli.git.is_some() || cli.name.is_some() {
+            return clap::Command::new("seed").disable_help_flag(true);
+        }
+        // Prefer template names over flags after --list and a space.
+        return Cli::command().mut_arg("list", |arg| {
+            arg.action(ArgAction::Set)
+                .num_args(1)
+                .add(ArgValueCandidates::new(templates))
+        });
+    }
+    Cli::command()
+        .mut_arg("template_name", |arg| {
+            arg.add(ArgValueCandidates::new(templates))
+        })
+        // Prefer profile names over flag suggestions after a bare --git.
+        .mut_arg("git", |arg| {
+            arg.num_args(1).add(ArgValueCandidates::new(profiles))
+        })
+}
+
+fn templates() -> Vec<CompletionCandidate> {
+    templates_dir()
+        .and_then(|dir| scan::template_names(&dir).ok())
+        .unwrap_or_default()
+        .into_iter()
+        .map(CompletionCandidate::new)
+        .collect()
 }
 
 fn profiles() -> Vec<CompletionCandidate> {

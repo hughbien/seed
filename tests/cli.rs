@@ -60,17 +60,245 @@ fn help_shows_usage_and_options() {
             .success()
             .stdout(contains("Scaffold new projects from templates"))
             .stdout(contains("Usage: seed <PROJECT> --type <TYPE> [OPTIONS]\n"))
+            .stdout(contains("seed --list [<TYPE>]"))
+            .stdout(contains("seed --list --git"))
             .stdout(contains("Name of the new project"))
             .stdout(contains("-t, --type <TYPE>"))
             .stdout(contains("-D, --data <KEY=VALUE|KEY:=JSON>"))
             .stdout(contains("-g, --git [<PROFILE>]"))
             .stdout(contains("Initialize a git repository"))
+            .stdout(contains("-l, --list"))
+            .stdout(contains(
+                "List project types, show variables for <TYPE>, or list Git profiles (-g)",
+            ))
             .stdout(contains("--config").not())
             .stdout(contains("-c,").not())
             .stdout(contains("-h, --help"))
             .stdout(contains("Print help\n"))
             .stdout(contains("Examples:").not())
             .stderr("");
+    }
+    assert!(!sandbox.home.path().join(".seed").exists());
+    assert_eq!(sandbox.work.read_dir().unwrap().count(), 0);
+}
+
+#[test]
+fn lists_only_installed_types_with_optional_descriptions() {
+    let sandbox = Sandbox::new();
+    sandbox.template("web/nested");
+    sandbox.template("misc");
+    sandbox.template("cli");
+    let root = sandbox.home.path().join(".seed");
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(root.join("cli"), root.join("linked")).unwrap();
+    fs::write(
+        root.join("config.toml"),
+        r#"
+            [types.web]
+            description = "Static site"
+            [types.cli]
+            description = "Rust CLI"
+            [types.cli.vars]
+            name = "Name to greet"
+            [types.other]
+            description = "Missing directory"
+            [git]
+            default = "unknown"
+        "#,
+    )
+    .unwrap();
+    for flag in ["-l", "--list"] {
+        sandbox
+            .seed()
+            .arg(flag)
+            .assert()
+            .success()
+            .stderr("")
+            .stdout(concat!(
+                "Project types\n\n",
+                "  cli    Rust CLI\n",
+                "  misc\n",
+                "  web    Static site\n\n",
+                "Run seed -l <TYPE> to see available variables.\n"
+            ));
+        assert_completion(&sandbox, &[flag, ""], "cli\nmisc\nweb");
+        assert_completion(&sandbox, &[flag, "cl"], "cli");
+        sandbox
+            .seed()
+            .args([flag, "web"])
+            .assert()
+            .success()
+            .stderr("")
+            .stdout("web\n\n  Static site\n\nUsage\n\n  seed <PROJECT> -t web [-D KEY=VALUE]...\n");
+    }
+    sandbox
+        .seed()
+        .args(["-l", "other"])
+        .assert()
+        .code(1)
+        .stdout("")
+        .stderr(contains("unknown project type 'other'"))
+        .stderr(contains("seed -l"));
+    assert_eq!(sandbox.work.read_dir().unwrap().count(), 0);
+}
+
+#[test]
+fn lists_documented_variables_without_reading_template_contents() {
+    let sandbox = Sandbox::new();
+    fs::write(sandbox.template("web app").join("broken.j2"), "{% invalid").unwrap();
+    fs::write(
+        sandbox.home.path().join(".seed/config.toml"),
+        r#"
+        [types."web app"]
+        description = "Static site"
+        [types."web app".vars]
+        title = "Website title"
+        author = "Author name"
+    "#,
+    )
+    .unwrap();
+    for flag in ["-l", "--list"] {
+        sandbox
+            .seed()
+            .args([flag, "web app"])
+            .assert()
+            .success()
+            .stderr("")
+            .stdout(concat!(
+                "web app\n\n  Static site\n\n",
+                "Variables\n\n  author    Author name\n  title     Website title\n\n",
+                "Usage\n\n  seed <PROJECT> -t 'web app' [-D KEY=VALUE]...\n\n",
+                "  Use KEY=VALUE for strings and KEY:=JSON for JSON values.\n"
+            ));
+    }
+    sandbox
+        .seed()
+        .arg("-lg")
+        .assert()
+        .success()
+        .stderr("")
+        .stdout(contains("No Git profiles configured"));
+    assert_eq!(sandbox.work.read_dir().unwrap().count(), 0);
+}
+
+#[test]
+fn listing_works_without_a_config_and_leaves_the_home_untouched() {
+    let sandbox = Sandbox::new();
+    sandbox
+        .seed()
+        .arg("-l")
+        .assert()
+        .success()
+        .stderr("")
+        .stdout(contains("No project types"));
+    sandbox
+        .seed()
+        .arg("-lg")
+        .assert()
+        .success()
+        .stderr("")
+        .stdout(contains("No Git profiles"));
+    assert!(!sandbox.home.path().join(".seed").exists());
+    sandbox.template("cli");
+    sandbox
+        .seed()
+        .arg("-l")
+        .assert()
+        .success()
+        .stderr("")
+        .stdout(contains("  cli\n"));
+    sandbox
+        .seed()
+        .args(["--list", "cli"])
+        .assert()
+        .success()
+        .stderr("")
+        .stdout("cli\n\nUsage\n\n  seed <PROJECT> -t cli [-D KEY=VALUE]...\n");
+    assert!(!sandbox.home.path().join(".seed/config.toml").exists());
+    assert_eq!(sandbox.work.read_dir().unwrap().count(), 0);
+}
+
+#[test]
+fn listing_keeps_a_leading_dash_in_the_template_name() {
+    let sandbox = Sandbox::new();
+    sandbox.template("-cli");
+    sandbox
+        .seed()
+        .args(["-l", "--", "-cli"])
+        .assert()
+        .success()
+        .stderr("")
+        .stdout(contains("seed <PROJECT> --type=-cli"));
+}
+
+#[test]
+fn lists_profile_summaries_without_git_or_remote_details() {
+    let sandbox = Sandbox::new();
+    let root = sandbox.home.path().join(".seed");
+    fs::create_dir(&root).unwrap();
+    fs::write(
+        root.join("config.toml"),
+        r#"
+        [types.cli]
+        description = "Rust CLI"
+        [git]
+        default = "ssh"
+        [git.profiles.ssh]
+        type = "ssh"
+        description = "Personal projects"
+        url = "me@private.example:git/{{ project }}"
+        [git.profiles.local]
+        type = "local"
+        [git.profiles.github]
+        type = "github"
+        owner = "private-org"
+    "#,
+    )
+    .unwrap();
+    for args in [&["-lg"][..], &["--list", "--git"], &["-l", "-g"]] {
+        sandbox
+            .seed()
+            .env("PATH", &sandbox.work)
+            .args(args)
+            .assert()
+            .success()
+            .stderr("")
+            .stdout(concat!(
+                "Git profiles\n\n",
+                "  github    GitHub, private\n",
+                "  local     Local repository\n",
+                "  ssh       Personal projects (default)\n\n",
+                "Usage\n\n  seed <PROJECT> -t <TYPE> --git [PROFILE]\n"
+            ));
+    }
+    assert_completion(&sandbox, &["-lg", ""], "");
+    assert_completion(&sandbox, &["-lg"], "");
+    assert_completion(&sandbox, &["--list", "--git", ""], "");
+    assert_completion(&sandbox, &["hello", "-g", ""], "github\nlocal\nssh");
+    assert_eq!(sandbox.work.read_dir().unwrap().count(), 0);
+}
+
+#[test]
+fn listing_rejects_conflicting_or_invalid_arguments_before_lookup() {
+    let sandbox = Sandbox::new();
+    for args in [
+        &["-l", "-t", "cli"][..],
+        &["-lt", "cli"],
+        &["--list", "--type=cli"],
+        &["-lg", "local"],
+        &["--list", "--git=local"],
+        &["-l", "cli", "--git"],
+        &["--list", "../bad"],
+        &["-l", "-D", "name=World"],
+        &["-l", "cli", "web"],
+    ] {
+        sandbox
+            .seed()
+            .args(args)
+            .assert()
+            .code(2)
+            .stdout("")
+            .stderr(contains("error:"));
     }
     assert!(!sandbox.home.path().join(".seed").exists());
     assert_eq!(sandbox.work.read_dir().unwrap().count(), 0);

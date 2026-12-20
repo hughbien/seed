@@ -1,7 +1,31 @@
-use std::fs;
 use std::path::{Path, PathBuf};
+use std::{fs, io};
 
-use seed_core::Entry;
+use seed_core::{Entry, TemplateName};
+
+/// Listing and completion offer the same immediate, non-symlink directories.
+pub fn template_names(root: &Path) -> io::Result<Vec<String>> {
+    let entries = match fs::read_dir(root) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(e),
+    };
+    let mut names = Vec::new();
+    for entry in entries {
+        let entry = entry?;
+        if !entry.file_type()?.is_dir() {
+            continue;
+        }
+        let Ok(name) = entry.file_name().into_string() else {
+            continue;
+        };
+        if !name.contains(char::is_control) && name.parse::<TemplateName>().is_ok() {
+            names.push(name);
+        }
+    }
+    names.sort();
+    Ok(names)
+}
 
 pub fn inventory(source: &Path, cwd: &Path) -> Result<Vec<Entry>, String> {
     let metadata = fs::symlink_metadata(source)

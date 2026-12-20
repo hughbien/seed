@@ -25,7 +25,7 @@ eval "$(SEED_COMPLETE=bash seed)"
 
 In Zsh, add `source <(SEED_COMPLETE=zsh seed)` to `~/.zshrc` after `compinit`.
 
-Type `seed hello --type`, a space, and Tab to complete a directory name from `~/.seed/`.
+After `seed hello --type` or `seed -l` and a space, Tab completes a directory name from `~/.seed/`.
 After `--git` and a space, Tab completes profile names from `git.profiles` in `~/.seed/config.toml`.
 Both short flags (`-t` and `-g`) work too. Seed reads the current names each time you press Tab.
 
@@ -50,11 +50,23 @@ the template name must be single directory names. To initialize a repository, co
 
 | Short | Long | Description |
 |-------|------|-------------|
-| `-t <TYPE>` | `--type <TYPE>` | Select the template in `~/.seed/<TYPE>/`. Required. |
+| `-t <TYPE>` | `--type <TYPE>` | Select the template in `~/.seed/<TYPE>/`. Required for project creation. |
 | `-D <ARG>` | `--data <ARG>` | Pass `KEY=VALUE` or `KEY:=JSON`. Repeat for each key. |
 | `-g [PROFILE]` | `--git [PROFILE]` | Initialize Git using the named profile or `git.default`. |
+| `-l` | `--list` | List project types, describe a type, or list Git profiles. |
 | `-h` | `--help` | Show usage and options. |
 | `-V` | `--version` | Print the version. |
+
+### List templates and profiles
+
+| Command | Short form | Output |
+|---------|------------|--------|
+| `seed --list` | `seed -l` | Template directories in `~/.seed/` and their descriptions. |
+| `seed --list cli` | `seed -l cli` | The `cli` description, documented variables, and usage. |
+| `seed --list --git` | `seed -lg` | Git profile names and descriptions, with the default marked. |
+
+Listing creates no files and runs no Git commands. Pass the template name directly after
+`--list`. Keep `--type` and `--data` for project creation.
 
 ### Project creation
 
@@ -106,6 +118,26 @@ hello_world/
 ```
 
 To create a project from the website template, run `seed homepage --type web`.
+
+### Document a template
+
+Add optional descriptions to `~/.seed/config.toml` alongside any [Git profiles](#git-profiles).
+For example, to document `~/.seed/cli/` and its `vars.name` variable, add these tables.
+
+```toml
+[types.cli]
+description = "Rust CLI with a functional core and imperative shell"
+
+[types.cli.vars]
+name = "Default name to greet. Defaults to World."
+```
+
+Run `seed -l cli` to read the description and variable help. Seed omits the Variables section
+when no variables are documented. To use the variable, run `seed hello -t cli -D name=Ada`.
+
+`seed -l` lists directories even without a config file and ignores entries for missing
+directories. The descriptions are for reference only. You can pass undocumented variables,
+and any defaults mentioned here still need to be set in the template.
 
 ### Rendering with MiniJinja
 
@@ -188,6 +220,7 @@ type = "local"
 
 [git.profiles.ssh]
 type = "ssh"
+description = "Personal projects"
 url = "git.example.com:git/{{ project }}"
 
 [git.profiles.private]
@@ -202,6 +235,10 @@ type = "github"
 owner = "example-org"
 visibility = "internal"
 ```
+
+Set `description` on any profile to customize its entry in `seed -lg`. If the description is
+missing or blank, Seed shows the provider and, for GitHub, the repository visibility. The
+default profile always gets the `(default)` marker.
 
 Omit `--git` to skip Git entirely. Bare `--git` requires `git.default`. An explicit name selects
 that profile directly. Names are case-sensitive. Put the project before `--git` so the parser

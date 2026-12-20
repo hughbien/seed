@@ -5,7 +5,7 @@ use serde::Deserialize;
 
 use crate::ProjectName;
 
-/// The shell skips configuration entirely when Git was not requested.
+/// A Git profile selection for scaffolding.
 #[derive(Debug, Clone, Copy)]
 pub enum GitRequest<'a> {
     Default,
@@ -43,7 +43,10 @@ pub enum Visibility {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Config {
-    git: Settings,
+    git: Option<Settings>,
+    // Documentation is independent of profile resolution and completion.
+    #[serde(rename = "types")]
+    _types: Option<serde::de::IgnoredAny>,
 }
 
 #[derive(Deserialize)]
@@ -56,11 +59,15 @@ struct Settings {
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase", deny_unknown_fields)]
 enum Profile {
-    Local {},
+    Local {
+        description: Option<String>,
+    },
     Ssh {
+        description: Option<String>,
         url: String,
     },
     Github {
+        description: Option<String>,
         owner: Option<String>,
         #[serde(default)]
         visibility: Visibility,
@@ -95,17 +102,17 @@ impl std::error::Error for GitConfigError {}
 
 impl Settings {
     fn parse(text: &str) -> Result<Self, GitConfigError> {
+        Self::optional(text)?.ok_or_else(|| GitConfigError::Invalid("missing git.profiles".into()))
+    }
+
+    fn optional(text: &str) -> Result<Option<Self>, GitConfigError> {
         use GitConfigError::Invalid;
 
-        let config: Config = toml::from_str(text).map_err(|error: toml::de::Error| {
-            // Keep configuration lines (which may contain secrets) out of diagnostics.
-            let line = error
-                .span()
-                .map(|span| text[..span.start].matches('\n').count() + 1);
-            let location = line.map_or(String::new(), |n| format!(" near line {n}"));
-            Invalid(format!("invalid TOML{location}: {}", error.message()))
-        })?;
-        let Settings { default, profiles } = &config.git;
+        let config: Config = crate::config::parse(text).map_err(Invalid)?;
+        let Some(git) = config.git else {
+            return Ok(None);
+        };
+        let Settings { default, profiles } = &git;
         if profiles.is_empty()
             || profiles
                 .keys()
@@ -122,7 +129,7 @@ impl Settings {
                 "git.default refers to unknown profile '{name}'"
             )));
         }
-        Ok(config.git)
+        Ok(Some(git))
     }
 }
 
@@ -130,6 +137,22 @@ impl GitProfile {
     /// List configured names in sorted order without selecting a profile or planning a repository.
     pub fn names(text: &str) -> Result<Vec<String>, GitConfigError> {
         Ok(Settings::parse(text)?.profiles.into_keys().collect())
+    }
+
+    /// List profile descriptions, using provider summaries when no description is supplied.
+    pub fn summaries(text: &str) -> Result<BTreeMap<String, String>, GitConfigError> {
+        let Some(settings) = Settings::optional(text)? else {
+            return Ok(BTreeMap::new());
+        };
+        let mut rows = BTreeMap::new();
+        for (name, profile) in settings.profiles {
+            let mut summary = profile.summary().to_owned();
+            if settings.default.as_ref() == Some(&name) {
+                summary.push_str(" (default)");
+            }
+            rows.insert(name, summary);
+        }
+        Ok(rows)
     }
 
     /// Resolve both the name visible to templates and the provider settings in one pass.
@@ -172,11 +195,37 @@ impl GitProfile {
 }
 
 impl Profile {
+    fn summary(&self) -> &str {
+        let (description, fallback) = match self {
+            Self::Local { description } => (description, "Local repository"),
+            Self::Ssh { description, .. } => (description, "SSH"),
+            Self::Github {
+                description,
+                visibility,
+                ..
+            } => {
+                let fallback = match visibility {
+                    Visibility::Private => "GitHub, private",
+                    Visibility::Public => "GitHub, public",
+                    Visibility::Internal => "GitHub, internal",
+                };
+                (description, fallback)
+            }
+        };
+        description
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(fallback)
+    }
+
     fn plan(self, project: &str) -> Result<GitPlan, &'static str> {
         match self {
-            Self::Local {} => Ok(GitPlan::Local),
-            Self::Ssh { url } => ssh_plan(&url, project),
-            Self::Github { owner, visibility } => {
+            Self::Local { .. } => Ok(GitPlan::Local),
+            Self::Ssh { url, .. } => ssh_plan(&url, project),
+            Self::Github {
+                owner, visibility, ..
+            } => {
                 if !valid_component(project) || project.to_ascii_lowercase().ends_with(".git") {
                     return Err("invalid GitHub repository name");
                 }
@@ -286,6 +335,67 @@ mod tests {
         "#;
         assert_eq!(GitProfile::names(text).unwrap(), ["home", "work.team"]);
         assert!(GitProfile::names("[git.profiles.'']\ntype = 'local'").is_err());
+    }
+
+    #[test]
+    fn summaries_share_profile_settings_and_keep_documentation_separate() {
+        let text = r#"
+            [types.cli.vars]
+            name = "Name to greet"
+            [git]
+            default = "local"
+            [git.profiles.local]
+            type = "local"
+            [git.profiles.home]
+            type = "github"
+            [git.profiles.public]
+            type = "github"
+            visibility = "public"
+            [git.profiles.work]
+            type = "github"
+            visibility = "internal"
+            owner = "org"
+        "#;
+        let rows = GitProfile::summaries(text).unwrap();
+        assert_eq!(rows["local"], "Local repository (default)");
+        assert_eq!(rows["home"], "GitHub, private");
+        assert_eq!(rows["public"], "GitHub, public");
+        assert_eq!(rows["work"], "GitHub, internal");
+        assert_eq!(resolve(text, GitRequest::Default).unwrap().name(), "local");
+        assert!(GitProfile::summaries("[types.cli]").unwrap().is_empty());
+        assert!(GitProfile::summaries("[git]\ndefault='bad'").is_err());
+    }
+
+    #[test]
+    fn descriptions_override_provider_summaries_without_changing_profiles() {
+        let text = r#"
+            [git]
+            default = "team"
+            [git.profiles.offline]
+            type = "local"
+            description = "Local experiments"
+            [git.profiles.backup]
+            type = "ssh"
+            url = "example.org:git/{{ project }}"
+            description = "   "
+            [git.profiles.team]
+            type = "github"
+            visibility = "public"
+            description = "Open source projects"
+        "#;
+        let rows = GitProfile::summaries(text).unwrap();
+        assert_eq!(rows["offline"], "Local experiments");
+        assert_eq!(rows["backup"], "SSH");
+        assert_eq!(rows["team"], "Open source projects (default)");
+        let profile = resolve(text, GitRequest::Default).unwrap();
+        assert_eq!(profile.name(), "team");
+        assert_eq!(
+            profile.plan(),
+            &GitPlan::Github {
+                repository: "hello".into(),
+                visibility: Visibility::Public,
+            }
+        );
     }
 
     #[test]

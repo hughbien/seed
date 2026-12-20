@@ -131,10 +131,15 @@ fn short_git_flag_selects_default_and_named_profiles() {
         fs::write(
             sandbox.home.path().join(".seed/config.toml"),
             r#"
+[types.cli]
+description = "Rust CLI"
+[types.cli.vars]
+unused = "This documentation supplies no value"
 [git]
 default = "offline"
 [git.profiles.offline]
 type = "local"
+description = "Local experiments"
 [git.profiles.local]
 type = "local"
 "#,
